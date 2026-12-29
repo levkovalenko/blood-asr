@@ -1,0 +1,130 @@
+// Separate Windows-only UI fixture, never linked into the distributed client.
+#include "../win/platform.h"
+#include <commctrl.h>
+#include <stdio.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d: %s (%lu)\n",__LINE__,#x,GetLastError()); exit(1); } } while(0)
+
+static void pump(void) {
+    for (int i=0;i<20;i++) {
+        MSG m;
+        while (PeekMessage(&m,NULL,0,0,PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+        Sleep(10);
+    }
+}
+
+static void snapshot(HWND h,const char *name) {
+    pump();
+    CHECK(h && IsWindowVisible(h));
+    RECT r;
+    GetClientRect(h,&r);
+    HDC dc=GetDC(h),mem=CreateCompatibleDC(dc);
+    HBITMAP image=CreateCompatibleBitmap(dc,r.right,r.bottom);
+    HGDIOBJ prev=SelectObject(mem,image);
+    CHECK(PrintWindow(h,mem,PW_CLIENTONLY));
+    SelectObject(mem,prev);
+    BITMAPINFO bi={0};
+    BITMAPINFOHEADER *b=&bi.bmiHeader;
+    b->biSize=sizeof *b; b->biWidth=r.right; b->biHeight=r.bottom;
+    b->biPlanes=1; b->biBitCount=32;
+    DWORD size=r.right*r.bottom*4;
+    BYTE *data=malloc(size);
+    CHECK(data && GetDIBits(mem,image,0,r.bottom,data,&bi,DIB_RGB_COLORS));
+    BITMAPFILEHEADER f={0x4d42, sizeof f+sizeof *b+size,0,0,sizeof f+sizeof *b};
+    FILE *out=fopen(name,"wb");
+    CHECK(out && fwrite(&f,sizeof f,1,out) && fwrite(b,sizeof *b,1,out) && fwrite(data,size,1,out));
+    fclose(out); free(data); DeleteObject(image); DeleteDC(mem); ReleaseDC(h,dc);
+}
+static void status(int mode,const char *s) { ow_status(mode,s,strlen(s)); }
+
+static int editor_child(void) {
+    HWND h=CreateWindow(L"EDIT",L"",WS_POPUP|WS_VISIBLE|ES_MULTILINE,50,50,500,130,NULL,NULL,GetModuleHandle(NULL),NULL);
+    CHECK(h);
+    SetProp(h,L"BloodASRTest",(HANDLE)1);
+    SetForegroundWindow(h); SetFocus(h);
+    for (int i=0; i<45 && IsWindow(h); ++i) pump();
+    return 0;
+}
+
+static BOOL CALLBACK find_editor(HWND h,LPARAM lp) {
+    if (GetProp(h,L"BloodASRTest")) { *(HWND *)lp=h; return FALSE; }
+    return TRUE;
+}
+
+int main(int argc, char **argv) {
+    (void)argv;
+    CHECK(getenv("RUNNER_ENVIRONMENT") && !strcmp(getenv("RUNNER_ENVIRONMENT"),"github-hosted"));
+    if (argc>1) return editor_child();
+    CHECK(ow_open());
+    HWND app=FindWindow(L"BloodASRHome",NULL), overlay=FindWindow(L"OWLiteWindow",L"BloodASR");
+    CHECK(app && overlay && entry_count==0 && is_shortcut(1));
+    snapshot(app,"empty.bmp");
+    CHECK(bind_key(MAKEWORD('M',HOTKEYF_CONTROL|HOTKEYF_ALT),FALSE));
+    CHECK(!bind_key(MAKEWORD('V',HOTKEYF_CONTROL),FALSE));
+    CHECK(LOBYTE(current_key())=='M');
+    puts("PASS: shortcut reassigned and bad key rejected");
+    CHECK(ow_settings() && GetDlgItem(settings_dialog,201) && GetDlgItem(settings_dialog,301));
+    snapshot(settings_dialog,"settings.bmp");
+    SendMessage(settings_dialog,WM_CLOSE,0,0);
+    wcscpy(config.url,L"https://localhost/v1/audio/transcriptions");
+    CHECK(history_add(L"Встречу перенесли на пятницу. Подготовить примеры и отправить участникам материалы.",170,TRUE));
+    Sleep(25);
+    CHECK(history_add(L"Напомни мне проверить результаты эксперимента после обеда.",5,FALSE));
+    Sleep(25);
+    CHECK(history_add(L"Итоги за неделю готовы. В отчёте осталось обновить два графика и добавить выводы.",8,FALSE));
+    history_init();
+    CHECK(entry_count==3 && entries[2].file && entries[1].words==7 && entries[0].seconds==8);
+    WCHAR *text=history_text(1);
+    CHECK(text && wcsstr(text,L"эксперимента"));
+    free(text);
+    home_update();
+    snapshot(app,"history.bmp");
+    SetDlgItemText(app,613,L"ПЯТНИЦУ"); pump(); pump();
+    CHECK(SendDlgItemMessage(app,614,LB_GETCOUNT,0,0)==1);
+    SetDlgItemText(app,613,L""); pump();
+    puts("PASS: encrypted history reloaded, metadata and Cyrillic search");
+    status(1,"Говорите");
+    status(5,"Договорились, что завтра проверим обновлённую версию распознавания речи и сравним результаты.");
+    snapshot(overlay,"recording.bmp");
+    status(2,"ASR · распознаю полную запись…");
+    CHECK(IsWindowVisible(overlay));
+    status(6,"Сначала распознаём речь, потом проверяем пунктуацию.");
+    status(2,"LLM · корректирую текст…");
+    snapshot(overlay,"correcting.bmp");
+    status(4,"Готово");
+    config.options |= QUIET_MODE;
+    status(1,"Говорите");
+    CHECK(!IsWindowVisible(overlay));
+    config.options=INSERT_TEXT;
+    puts("PASS: preview, ASR, editing overlay and quiet mode");
+    STARTUPINFO si={0}; si.cb=sizeof si;
+    PROCESS_INFORMATION pi;
+    WCHAR command[]=L"desktop-test.exe editor";
+    CHECK(CreateProcess(NULL,command,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi));
+    HWND target=NULL;
+    for (int i=0;i<12 && !target;i++) { pump(); EnumWindows(find_editor,(LPARAM)&target); }
+    CHECK(target);
+    SetForegroundWindow(target); pump();
+    select_target();
+    CHECK(same_target());
+    const char *line="Готовая расшифровка!";
+    CHECK(ow_deliver(line,strlen(line),0)==1);
+    pump(); pump();
+    WCHAR value[100]={0};
+    SendMessage(target,WM_GETTEXT,COUNT(value),(LPARAM)value);
+    CHECK(!wcscmp(value,L"Готовая расшифровка!"));
+    CHECK(OpenClipboard(NULL));
+    HANDLE data=GetClipboardData(CF_UNICODETEXT);
+    CHECK(data && !wcscmp(GlobalLock(data),value));
+    GlobalUnlock(data); CloseClipboard();
+    PostMessage(target,WM_CLOSE,0,0);
+    WaitForSingleObject(pi.hProcess,10000);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    CHECK(ow_deliver("copy",4,0)==2 && entry_count==5);
+    config.options|=NO_HISTORY;
+    CHECK(history_add(L"private",1,FALSE) && entry_count==5);
+    while (entry_count) CHECK(history_remove(0));
+    history_init(); CHECK(entry_count==0);
+    puts("PASS: Unicode clipboard, external edit paste, focus loss and history removal");
+    ow_close();
+    return 0;
+}

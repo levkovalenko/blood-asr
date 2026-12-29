@@ -15,7 +15,7 @@ void release_shortcut(void) { if (active_id) UnregisterHotKey(receiver,(int)acti
 BOOL bind_key(WORD key,BOOL persist) {
     WORD vk=LOBYTE(key), f=HIBYTE(key);
     UINT mods=((f&HOTKEYF_CONTROL)?MOD_CONTROL:0) | ((f&HOTKEYF_ALT)?MOD_ALT:0) | ((f&HOTKEYF_SHIFT)?MOD_SHIFT:0);
-    if (!vk || vk==VK_ESCAPE || vk==VK_F12 || vk==VK_RETURN || vk==VK_TAB ||
+    if (!vk || (vk=='V' && mods==MOD_CONTROL) || vk==VK_ESCAPE || vk==VK_F12 || vk==VK_RETURN || vk==VK_TAB ||
         (!(mods&(MOD_CONTROL|MOD_ALT)) && !(vk>=VK_F1 && vk<=VK_F11))) return FALSE;
     if (key==bound && active_id) return TRUE;
     UINT id=active_id==1?3:1;

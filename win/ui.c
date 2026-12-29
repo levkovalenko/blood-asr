@@ -61,44 +61,6 @@ void set_dialog_icons(HWND dialog) {
     SendMessage(dialog, WM_SETICON, ICON_SMALL, (LPARAM)standby);
 }
 
-// A white microphone replaces the mouth while recording, even in quiet mode.
-static HICON recording_icon(void) {
-    HDC screen = GetDC(NULL);
-    HDC dc = CreateCompatibleDC(screen);
-    HBITMAP image = CreateCompatibleBitmap(screen, 32, 32);
-    HBITMAP mask = CreateBitmap(32, 32, 1, 1, NULL);
-    HGDIOBJ original = SelectObject(dc, image);
-    HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
-    HGDIOBJ pen = SelectObject(dc, GetStockObject(NULL_PEN));
-    PatBlt(dc, 0, 0, 32, 32, BLACKNESS);
-    SetDCBrushColor(dc, RGB(211,43,66));
-    RoundRect(dc, 0, 0, 32, 32, 10, 10);
-    SetDCBrushColor(dc, RGB(255,255,255));
-    RoundRect(dc, 12, 5, 21, 20, 9, 9);
-    HPEN stroke = CreatePen(PS_SOLID, 2, RGB(255,255,255));
-    SelectObject(dc, stroke);
-    const POINT points[] = {{8,15},{9,19},{12,22},{16,23},{20,22},{23,19},{24,15}};
-    Polyline(dc, points, (int)COUNT(points));
-    MoveToEx(dc,16,23,NULL); LineTo(dc,16,27);
-    MoveToEx(dc,12,27,NULL); LineTo(dc,21,27);
-    SelectObject(dc, GetStockObject(NULL_PEN));
-    SelectObject(dc, mask);
-    PatBlt(dc, 0, 0, 32, 32, WHITENESS);
-    SelectObject(dc, GetStockObject(BLACK_BRUSH));
-    RoundRect(dc, 0, 0, 32, 32, 10, 10);
-    SelectObject(dc, original);
-    SelectObject(dc, pen);
-    SelectObject(dc, brush);
-    ICONINFO info = {TRUE, 0, 0, mask, image};
-    HICON result = CreateIconIndirect(&info);
-    DeleteObject(stroke);
-    DeleteObject(image);
-    DeleteObject(mask);
-    DeleteDC(dc);
-    ReleaseDC(NULL, screen);
-    return result;
-}
-
 static void show_memory(HMENU menu) {
     PROCESS_MEMORY_COUNTERS counters = {0};
     counters.cb = sizeof counters;
@@ -157,17 +119,18 @@ static void paint_overlay(HWND h) {
     HDC mem=CreateCompatibleDC(dc);
     HBITMAP image=CreateCompatibleBitmap(dc,r.right,r.bottom);
     HGDIOBJ old=SelectObject(mem,image);
-    draw_box(mem,r,RGB(34,28,40),0);
+    draw_box(mem,r,RGB(42,8,25),0);
     COLORREF accent=tone==1?RGB(255,87,117):tone==3?RGB(255,174,117):tone==2?RGB(214,191,255):RGB(101,221,177);
     WCHAR top[360];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
         swprintf(top,COUNT(top),L"Запись   %02lu:%02lu      ·      %ls",t/60,t%60,caption);
     } else swprintf(top,COUNT(top),L"%.320ls",caption);
-    for (int i=0;i<15;i++) {
-        int amp=tone==1 ? min(13,2+levels[i]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
+    if (live) DrawIconEx(mem,14,13,live,28,28,0,NULL,DI_NORMAL);
+    for (int i=0;i<11;i++) {
+        int amp=tone==1 ? min(13,2+levels[i+4]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
         amp=max(2,amp);
-        int x=20+i*5;
+        int x=47+i*5;
         draw_box(mem,(RECT){x,27-amp,x+3,27+amp},accent,2);
     }
     draw_label(mem,subfont,top,(RECT){108,8,r.right-16,45},accent,DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER);
@@ -183,7 +146,7 @@ static void paint_overlay(HWND h) {
         s++;
         if (IS_LOW_SURROGATE(*s)) s++;
     } while (*s);
-    draw_label(mem,font,s,body,RGB(255,252,254),DT_WORDBREAK|DT_END_ELLIPSIS);
+    draw_label(mem,font,s,body,RGB(255,248,234),DT_WORDBREAK|DT_END_ELLIPSIS);
     BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);
     SelectObject(mem,old);
     DeleteObject(image); DeleteDC(mem);
@@ -360,7 +323,7 @@ int ow_open(void) {
     standby = LoadImage(wc.hInstance, MAKEINTRESOURCE(IDI_BLOODASR), IMAGE_ICON,
                         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     if (!standby) standby = app_icon;
-    live = recording_icon();
+    live = LoadImage(wc.hInstance,MAKEINTRESOURCE(IDI_MIC),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR);
     icon.hIcon = standby;
     swprintf(icon.szTip, COUNT(icon.szTip), L"BloodASR   ·   %.96ls",shortcut_label);
     startup_status("adding-tray-icon", 0);

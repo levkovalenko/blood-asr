@@ -27,7 +27,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-19 libcurl4-openssl-dev
       - name: Verify dependencies, build and test
-        run: bash scripts/ci.sh
+        run: BUILD_UI_TEST=1 bash scripts/ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-test
+          path: out/desktop-test.exe
+          if-no-files-found: error
       - name: Check release mode
         id: meta
         env:
@@ -120,6 +125,23 @@ jobs:
           Set-Content out/version.txt $env:VERSION -Encoding ascii
           python scripts/package.py $env:MODE
           if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: desktop-test
+          path: out/ui
+      - name: Exercise Windows history, live preview, clipboard and paste in a separate editor
+        shell: pwsh
+        working-directory: out/ui
+        run: |
+          $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "./test-profile").FullName
+          ./desktop-test.exe
+          if ($LASTEXITCODE) { throw 'Desktop integration failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: desktop-screens
+          path: out/ui/*.bmp
+          retention-days: 5
       - name: Build installer and test wizard, install, startup and uninstall
         if: env.MODE == 'unsigned'
         shell: pwsh

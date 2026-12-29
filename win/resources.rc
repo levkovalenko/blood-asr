@@ -3,6 +3,12 @@
 #include "version.h"
 
 IDI_BLOODASR ICON "assets/BloodASR.ico"
+IDI_MIC ICON "assets/Mic.ico"
+IDI_FOLDER ICON "assets/Folder.ico"
+IDI_PREFERENCES ICON "assets/Preferences.ico"
+IDI_HISTORY ICON "assets/History.ico"
+IDI_COPY ICON "assets/Copy.ico"
+IDI_SPEECH ICON "assets/Speech.ico"
 1 RT_MANIFEST "win/app.manifest"
 
 1 VERSIONINFO

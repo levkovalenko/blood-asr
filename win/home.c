@@ -4,12 +4,12 @@
 #include <stdio.h>
 #include <windowsx.h>
 
-#define INK RGB(32,29,39)
+#define INK RGB(41,17,28)
 #define SUB RGB(106,101,117)
 #define RULE RGB(231,228,234)
 #define PAPER RGB(255,255,255)
-#define TINT RGB(249,248,251)
-#define RED RGB(195,32,68)
+#define TINT RGB(251,247,247)
+#define RED RGB(179,8,39)
 #define ROSE RGB(255,235,240)
 #define ONE (DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 #define CENTER (ONE|DT_CENTER)
@@ -61,6 +61,11 @@ static void label(HDC dc,HFONT font,const WCHAR *s,int x,int y,int w,int h,COLOR
     draw_label(dc,font,s,(RECT){x,y,x+w,y+h},c,flags);
 }
 
+static void art(HDC dc,int id,int x,int y,int size) {
+    HICON icon=LoadImage(GetModuleHandle(NULL),MAKEINTRESOURCE(id),IMAGE_ICON,size,size,LR_DEFAULTCOLOR);
+    if (icon) { DrawIconEx(dc,x,y,icon,size,size,0,NULL,DI_NORMAL); DestroyIcon(icon); }
+}
+
 void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     fonts();
     BOOL pressed=item->itemState&ODS_SELECTED, disabled=item->itemState&ODS_DISABLED;
@@ -75,17 +80,19 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     InflateRect(&r,-1,-1);
     draw_box(dc,r,bg,9);
     COLORREF c=disabled?SUB:primary?PAPER:link?RED:INK;
-    const WCHAR *symbol=item->CtlID==RECORD ? (activity?L"\uE71A":L"\uE720") :
-        item->CtlID==SETTINGS ? L"\uE713" : item->CtlID==FILE_BUTTON ? L"\uE8E5" :
+    int pic=item->CtlID==RECORD && !activity?IDI_MIC:item->CtlID==FILE_BUTTON?IDI_FOLDER:
+            item->CtlID==SETTINGS?IDI_PREFERENCES:0;
+    const WCHAR *symbol=item->CtlID==RECORD && activity?L"\uE71A":
         item->CtlID==HOTKEY_BUTTON ? L"\uE765" : NULL;
-    if (symbol) {
+    if (symbol || pic) {
         SIZE size;
         HGDIOBJ prev=SelectObject(dc,bold);
         GetTextExtentPoint32(dc,text,(int)wcslen(text),&size);
         SelectObject(dc,prev);
-        int x=max(6,(r.right-size.cx-24)/2);
-        label(dc,glyph,symbol,x,r.top,20,r.bottom-r.top,c,CENTER);
-        r.left+=24;
+        int x=max(4,(r.right-size.cx-(pic?34:24))/2);
+        if (pic) art(dc,pic,x,(r.bottom+r.top-28)/2,28);
+        else label(dc,glyph,symbol,x,r.top,20,r.bottom-r.top,c,CENTER);
+        r.left+=pic?34:24;
     }
     draw_label(dc, item->CtlID==CLEAR?small:bold,text,r,c,CENTER);
     if (item->itemState&ODS_FOCUS) { InflateRect(&r,-4,-4); DrawFocusRect(dc,&r); }
@@ -158,16 +165,15 @@ static void paint(HWND h,HDC dc) {
         label(dc,bold,headline,49,152,w-98,26,RED,ONE);
         label(dc,normal,snippet,49,178,w-98,39,INK,DT_WORDBREAK|DT_END_ELLIPSIS);
     }
-    label(dc,glyph,L"\uE81C",30,246,21,35,RED,ONE);
-    label(dc,bold,L"История",58,246,86,35,INK,ONE);
+    art(dc,IDI_HISTORY,29,249,28);
+    label(dc,bold,L"История",63,246,86,35,INK,ONE);
     box(dc,150,246,w-330,36,RULE,9);
     box(dc,151,247,w-332,34,TINT,8);
     label(dc,glyph,L"\uE721",162,245,20,36,SUB,CENTER);
     box(dc,30,295,w-60,1,RULE,0);
     if (SendMessage(list,LB_GETCOUNT,0,0)==0) {
         int y=296+(r.bottom-345)/2;
-        int bars[]={4,9,16,8,21,12,6,16,8,4,11};
-        for (int i=0;i<11;i++) box(dc,w/2-42+i*8,y-42-bars[i],5,bars[i]*2,i%3?RED:RGB(234,117,138),3);
+        art(dc,IDI_SPEECH,w/2-36,y-84,72);
         BOOL searching=GetWindowTextLength(filter)>0;
         BOOL off=(config.options & NO_HISTORY)!=0;
         label(dc,number,searching?L"Ничего не найдено":off?L"История отключена":L"Здесь появятся ваши записи",20,y-12,w-40,34,INK,CENTER);
@@ -206,7 +212,7 @@ static void row(DRAWITEMSTRUCT *d) {
         t.wDay,t.wMonth,t.wYear,t.wHour,t.wMinute,e->file?L"Файл":L"Диктовка",elapsed,e->words);
     label(dc,small,meta,x+19,y+10,w-153,23,SUB,ONE);
     label(dc,normal,e->snippet,x+19,y+33,w-153,33,INK,ONE);
-    label(dc,glyph,L"\uE8C8",r.right-122,y+20,20,38,RED,CENTER);
+    art(dc,IDI_COPY,r.right-125,y+27,24);
     label(dc,bold,L"Копировать",r.right-101,y+20,99,38,RED,CENTER);
     box(dc,x,y+77,w,1,RULE,0);
 }
