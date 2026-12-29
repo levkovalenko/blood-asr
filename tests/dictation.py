@@ -57,6 +57,15 @@ def chord(*keys):
 def shortcut(): chord(17,18,32)
 
 calls=[]
+scenario=[]
+recordings=[]
+def process_stats(proc):
+    class Stats(c.Structure):
+        _fields_=[("cb",w.DWORD),("faults",w.DWORD),("peak",c.c_size_t),("ws",c.c_size_t),("pad",c.c_size_t*6)]
+    data=Stats()
+    data.cb=c.sizeof(data)
+    assert c.WinDLL("psapi").GetProcessMemoryInfo(w.HANDLE(int(proc._handle)),c.byref(data),data.cb)
+    return (round(data.ws/1048576,2),round(data.peak/1048576,2))
 class Server(BaseHTTPRequestHandler):
     def send_json(self,obj):
         body=json.dumps(obj,ensure_ascii=False).encode()
@@ -80,6 +89,17 @@ class Server(BaseHTTPRequestHandler):
         with wave.open(io.BytesIO(parts["file"].get_payload(decode=True))) as f:
             assert f.getframerate()==16000 and f.getsampwidth()==2 and f.getnchannels()==1
             pcm=f.readframes(f.getnframes())
+        if scenario and name=="recording.wav":
+            recordings.append(pcm)
+            tag=scenario.pop(0)
+            assert len(pcm)>=3200 and any(pcm)
+            if tag=="fail":
+                self.send_response(503)
+                self.end_headers()
+                return
+            if tag=="slow": time.sleep(1.2)
+            self.send_json({"text":tag+" "})
+            return
         assert len(pcm)>=64000 and any(pcm)
         print("WinHTTP received",name,len(pcm),flush=True)
         if name=="preview.wav":
@@ -178,16 +198,19 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         key(27,0,0,0); key(27,0,2,0)
         wait("cancel with Escape",lambda:txt(ctrl(home,610))=="Диктовать")
         wait("cancel status hides",lambda:not visible(panel),6)
-        def set_key(keys,label):
+        def set_key(keys,label,action=0):
             focus(home)
             click(616)
             picker=wait("open shortcut picker",lambda:find("#32770","Клавиши диктовки"))
             focus(picker)
+            if action:
+                send(ctrl(picker,412),0x14e,action,0)
+                send(picker,273,412+(1<<16),ctrl(picker,412))
             click(406,picker)
             chord(*keys)
             wait("capture "+label,lambda:txt(ctrl(picker,406))==label,3)
             click(1,picker)
-            wait("apply "+label,lambda:txt(ctrl(home,616))==label)
+            wait("apply "+label,lambda:not visible(picker) and (action or txt(ctrl(home,616))==label))
         set_key((17,16),"Ctrl + Shift")
         chord(17,67)
         assert not visible(panel)
@@ -200,8 +223,14 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("cancel "+label,lambda:not visible(panel),6)
             if label=="F8": set_key(keys,label)
         set_key((17,18,32),"Ctrl + Alt + Space")
+        if not whisper:
+            set_key((120,),"F9",1)
+            set_key((121,),"F10",2)
+            set_key((118,),"F7",3)
+        print("Memory dashboard working set and peak MiB",process_stats(client),flush=True)
         post(home,16,0,0)
         wait("close to tray",lambda:not visible(home))
+        print("Memory tray and peak MiB",process_stats(client),flush=True)
         calls.clear()
         target=subprocess.Popen([str(Path("desktop-test.exe").resolve()),"editor"])
         try:
@@ -225,6 +254,44 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             log=(Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log").read_text("ascii")
             assert "asr.http=200" in log and "delivery=1" in log and "test-whisper" not in log, log
             print("PASS: tray, overlay stop, retained focus, real paste and diagnostic stages",flush=True)
+            if not whisper:
+                def start_hold():
+                    key(120,0,0,0)
+                    wait("hold F9",lambda:txt(ctrl(home,610))=="Завершить")
+                def stop_hold():
+                    key(120,0,2,0)
+                def point(offset):
+                    assert bounds(panel,c.byref(rect))
+                    at(rect.right-offset,rect.top+26)
+                scenario.extend(["fail","recovered","slow","queued"])
+                start_hold()
+                point(207)
+                wait("collapse",lambda:bounds(panel,c.byref(rect)) and rect.bottom-rect.top==54)
+                point(207)
+                wait("expand",lambda:bounds(panel,c.byref(rect)) and rect.bottom-rect.top==138)
+                point(165)
+                time.sleep(.55)
+                point(165)
+                time.sleep(.3)
+                stop_hold()
+                wait("failed ASR returns to idle",lambda:len(recordings)==1 and txt(ctrl(home,610))=="Диктовать")
+                point(110)
+                wait("retry without another recording",lambda:len(recordings)==2 and txt(ctrl(home,610))=="Диктовать")
+                assert recordings[0]==recordings[1]
+                time.sleep(.12)
+                chord(118)
+                wait("repeat paste shortcut",lambda:txt(field).endswith("recovered"))
+                start_hold()
+                time.sleep(.35)
+                stop_hold()
+                wait("slow job started",lambda:len(recordings)==3)
+                chord(121)
+                wait("second recording while first pending",lambda:txt(ctrl(home,610))=="Завершить")
+                time.sleep(.45)
+                chord(121)
+                wait("two ordered results",lambda:txt(field).endswith("slowqueued"))
+                assert len(recordings)==4 and not scenario
+                print("PASS: PTT, second key, pause, compact panel, HTTP 503, same audio, repeated paste, ordered queue",flush=True)
         finally:
             target.terminate()
             target.wait()

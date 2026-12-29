@@ -7,6 +7,27 @@ static HWND receiver, picker;
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static UINT active_id;
 static WORD bound, candidate;
+static WORD extra[3];
+static UINT extra_id[3];
+static int purpose;
+static HHOOK side_hook;
+static const WCHAR *names[]={L"HoldKey",L"AlternateKey",L"PasteKey"};
+static BOOL bind_extra(int slot,WORD key,BOOL persist);
+static WORD selected_key(void) { return purpose?extra[purpose-1]:current_key(); }
+int shortcut_action(WPARAM id) {
+    if (choosing || !id) return 0;
+    if (id==active_id || id==extra_id[1]) return 1;
+    if (id==extra_id[0]) return HOLD_START;
+    if (id==extra_id[2]) return PASTE_LAST;
+    return 0;
+}
+BOOL hold_pressed(void) {
+    return !!(GetAsyncKeyState(LOBYTE(extra[0])) & 0x8000);
+}
+void release_extra(void) {
+    if (side_hook) UnhookWindowsHookEx(side_hook);
+    for (int i=0;i<3;i++) if (extra_id[i]) UnregisterHotKey(receiver,(int)extra_id[i]);
+}
 static HHOOK modifier_hook;
 static BOOL choosing;
 WCHAR shortcut_label[100]=L"Выбрать клавиши";
@@ -113,13 +134,65 @@ void init_shortcut(HWND h) {
     DWORD key=DEFAULT_KEY,size=sizeof key;
     if (RegGetValue(HKEY_CURRENT_USER,prefs,L"DictationKey",RRF_RT_REG_DWORD,NULL,&key,&size)!=ERROR_SUCCESS) key=DEFAULT_KEY;
     bind_key((WORD)key,FALSE);
+    for (int i=0;i<3;i++) {
+        size=sizeof key;
+        if (RegGetValue(HKEY_CURRENT_USER,prefs,names[i],RRF_RT_REG_DWORD,NULL,&key,&size)==ERROR_SUCCESS)
+            bind_extra(i,(WORD)key,FALSE);
+    }
+}
+
+// Only the selected physical hold key is relevant. Other inputs pass through.
+static LRESULT CALLBACK observe_hold(int code,WPARAM event,LPARAM data) {
+    if (code==HC_ACTION && !choosing && (event==WM_KEYDOWN || event==WM_SYSKEYDOWN)) {
+        const KBDLLHOOKSTRUCT *k=(const KBDLLHOOKSTRUCT *)data;
+        if (k->vkCode==LOBYTE(extra[0]) && !(k->flags&LLKHF_INJECTED) && !held(TRUE))
+            PostMessage(receiver,WM_HOTKEY,extra_id[0],0);
+    }
+    return CallNextHookEx(NULL,code,event,data);
+}
+static BOOL bind_extra(int slot,WORD key,BOOL persist) {
+    if (key==extra[slot]) return TRUE;
+    BYTE vk=LOBYTE(key), f=HIBYTE(key);
+    UINT mods=((f&HOTKEYF_CONTROL)?MOD_CONTROL:0) | ((f&HOTKEYF_ALT)?MOD_ALT:0) |
+              ((f&HOTKEYF_SHIFT)?MOD_SHIFT:0) | ((f&HOT_WIN)?MOD_WIN:0);
+    BOOL side=slot==0 && (vk==VK_LCONTROL || vk==VK_RCONTROL || vk==VK_LMENU || vk==VK_RMENU);
+    if (key && (!vk || (vk=='V' && mods==MOD_CONTROL) || vk==VK_ESCAPE || vk==VK_F12 ||
+        vk==VK_RETURN || vk==VK_TAB || (modifier(vk) && !side))) return FALSE;
+    UINT id=40+slot*2;
+    if (id==extra_id[slot]) id++;
+    HHOOK hook=NULL;
+    if (side) {
+        hook=SetWindowsHookEx(WH_KEYBOARD_LL,observe_hold,GetModuleHandle(NULL),0);
+        if (!hook) return FALSE;
+    } else if (key && !RegisterHotKey(receiver,(int)id,mods|MOD_NOREPEAT,vk)) return FALSE;
+    DWORD stored=key;
+    if (persist && RegSetKeyValue(HKEY_CURRENT_USER,prefs,names[slot],REG_DWORD,&stored,sizeof stored)!=ERROR_SUCCESS) {
+        if (hook) UnhookWindowsHookEx(hook);
+        else if (key) UnregisterHotKey(receiver,(int)id);
+        return FALSE;
+    }
+    if (!slot && side_hook) UnhookWindowsHookEx(side_hook);
+    else if (extra_id[slot]) UnregisterHotKey(receiver,(int)extra_id[slot]);
+    if (!slot) side_hook=hook;
+    extra[slot]=key;
+    extra_id[slot]=key?id:0;
+    return TRUE;
 }
 
 static void show_candidate(HWND dlg,WORD value) {
     candidate=value;
     WCHAR label[100];
     format_key(value,label,COUNT(label));
+    if (!value) wcscpy(label,L"Не назначено");
+    if (value==VK_LCONTROL || value==VK_RCONTROL) wcscpy(label,value==VK_LCONTROL?L"Левый Ctrl":L"Правый Ctrl");
+    if (value==VK_LMENU || value==VK_RMENU) wcscpy(label,value==VK_LMENU?L"Левый Alt":L"Правый Alt");
     SetDlgItemText(dlg,406,label);
+    EnableWindow(GetDlgItem(dlg,413),purpose!=0);
+    if (purpose) {
+        SetDlgItemText(dlg,408,purpose==1?L"Удерживайте для записи. Одиночный Ctrl или Alt может мешать другим сочетаниям.":
+            purpose==2?L"Второе сочетание запускает и завершает диктовку.":L"Вставить последний результат в активное поле.");
+        return;
+    }
     SetDlgItemText(dlg,408,!LOBYTE(value)?L"Быстро нажмите и отпустите. Сочетания с другими клавишами не запустят запись.":
         !(HIBYTE(value)&~HOTKEYF_EXT) && LOBYTE(value)<VK_F1 ?
         L"Эта клавиша будет занята во всех приложениях. Для набора текста выберите F8.":
@@ -127,8 +200,9 @@ static void show_candidate(HWND dlg,WORD value) {
 }
 
 BOOL capture_registered(WPARAM id) {
-    if (!picker || id!=active_id || GetFocus()!=GetDlgItem(picker,406)) return FALSE;
-    show_candidate(picker,bound);
+    if (!picker || GetFocus()!=GetDlgItem(picker,406)) return FALSE;
+    if (id==active_id) show_candidate(picker,bound);
+    else for (int i=0;i<3;i++) if (id==extra_id[i]) show_candidate(picker,extra[i]);
     return TRUE;
 }
 
@@ -140,7 +214,10 @@ static LRESULT CALLBACK capture(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,
             BYTE m=modifier((UINT)wp);
             BYTE f=held(FALSE)|m;
             if (!m && (lp & (1L<<24))) f|=HOTKEYF_EXT;
-            show_candidate(GetParent(h),MAKEWORD(m?0:wp,f));
+            if (purpose==1 && (wp==VK_CONTROL || wp==VK_MENU)) {
+                BOOL right=!!(lp & (1L<<24));
+                show_candidate(GetParent(h),wp==VK_CONTROL?(right?VK_RCONTROL:VK_LCONTROL):(right?VK_RMENU:VK_LMENU));
+            } else show_candidate(GetParent(h),MAKEWORD(m?0:wp,f));
         }
         return 0;
     }
@@ -153,6 +230,10 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         picker=dlg;
         style_dialog(dlg);
         SetWindowSubclass(GetDlgItem(dlg,406),capture,1,0);
+        purpose=0;
+        const WCHAR *actions[]={L"Начать и закончить",L"Удерживать для записи",L"Второе сочетание",L"Повторить вставку"};
+        for (size_t i=0;i<COUNT(actions);i++) SendDlgItemMessage(dlg,412,CB_ADDSTRING,0,(LPARAM)actions[i]);
+        SendDlgItemMessage(dlg,412,CB_SETCURSEL,0,0);
         show_candidate(dlg,current_key());
         return TRUE;
     }
@@ -160,7 +241,15 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC) {
         SetBkColor((HDC)wp,RGB(255,255,255)); return (INT_PTR)GetStockObject(WHITE_BRUSH);
     }
+    if (msg==WM_COMMAND && LOWORD(wp)==412 && HIWORD(wp)==CBN_SELCHANGE) {
+        purpose=(int)SendDlgItemMessage(dlg,412,CB_GETCURSEL,0,0);
+        if (purpose<0 || purpose>3) purpose=0;
+        show_candidate(dlg,selected_key());
+        SetFocus(GetDlgItem(dlg,406));
+        return TRUE;
+    }
     if (msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED) {
+        if (LOWORD(wp)==413 && purpose) { show_candidate(dlg,0); return TRUE; }
         int id=LOWORD(wp);
         if (id==407 || id==409 || id==411) {
             show_candidate(dlg,id==407?DEFAULT_KEY:id==409?VK_F8:MAKEWORD(VK_SPACE,HOTKEYF_CONTROL));
@@ -168,7 +257,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
             return TRUE;
         }
         if (id==IDOK) {
-            if (!bind_key(candidate,TRUE)) {
+            if (!(purpose?bind_extra(purpose-1,candidate,TRUE):bind_key(candidate,TRUE))) {
                 SetDlgItemText(dlg,408,L"Сочетание занято или зарезервировано. Попробуйте F8 или Ctrl + Space.");
                 SetFocus(GetDlgItem(dlg,406));
                 return TRUE;

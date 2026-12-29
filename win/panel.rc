@@ -73,17 +73,19 @@ BEGIN
     CONTROL "Закрыть", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 298, 205, 78, 22
 END
 
-104 DIALOGEX 0, 0, 312, 171
+104 DIALOGEX 0, 0, 312, 199
 STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "Клавиши диктовки"
 FONT 10, "Segoe UI"
 BEGIN
-    LTEXT "Нажмите клавишу или сочетание в поле ниже", -1, 15, 12, 282, 14
-    CONTROL "", 406, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 31, 282, 28
-    CONTROL "F8", 409, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 65, 45, 21
-    CONTROL "Ctrl + Space", 411, "Button", BS_OWNERDRAW | WS_TABSTOP, 65, 65, 96, 21
-    CONTROL "Ctrl + Alt + Space", 407, "Button", BS_OWNERDRAW | WS_TABSTOP, 166, 65, 131, 21
-    LTEXT "", 408, 15, 96, 282, 29
-    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 135, 135, 70, 23
-    CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 211, 135, 86, 23
+    COMBOBOX 412, 15, 10, 201, 88, CBS_DROPDOWNLIST | WS_TABSTOP
+    CONTROL "Сбросить", 413, "Button", BS_OWNERDRAW | WS_TABSTOP, 221, 8, 76, 19
+    LTEXT "Нажмите клавишу или сочетание в поле ниже", -1, 15, 36, 282, 14
+    CONTROL "", 406, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 56, 282, 28
+    CONTROL "F8", 409, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 90, 45, 21
+    CONTROL "Ctrl + Space", 411, "Button", BS_OWNERDRAW | WS_TABSTOP, 65, 90, 96, 21
+    CONTROL "Ctrl + Alt + Space", 407, "Button", BS_OWNERDRAW | WS_TABSTOP, 166, 90, 131, 21
+    LTEXT "", 408, 15, 121, 282, 29
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 135, 160, 70, 23
+    CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 211, 160, 86, 23
 END

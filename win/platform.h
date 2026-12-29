@@ -120,3 +120,6 @@ void record_latency(int slot,BOOL llm,DWORD elapsed);
 extern WCHAR *raw_text;
 void release_raw(void);
 BOOL has_signal(const uint8_t *p,size_t n);
+BOOL hold_pressed(void);
+int shortcut_action(WPARAM id);
+void release_extra(void);

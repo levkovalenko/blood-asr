@@ -172,11 +172,48 @@ static void discard_surface(void) {
     overlay_dc=NULL;
 }
 
+static BOOL dragging;
+static POINT grip;
+static const WCHAR prefs[]=L"Software\\BloodASR";
+static struct { int x,y,placed,compact; } position;
+static void remember_panel(void) {
+    RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Panel",REG_BINARY,&position,sizeof position);
+}
+static void position_panel(HWND h) {
+    RECT old;
+    GetWindowRect(h,&old);
+    MONITORINFO mon={0};
+    mon.cbSize=sizeof mon;
+    POINT pos={position.x,position.y};
+    HMONITOR display=MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY);
+    if (position.placed && MonitorFromPoint(pos,MONITOR_DEFAULTTONULL)==display)
+        display=MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST);
+    else pos=(POINT){INT_MIN,INT_MIN};
+    GetMonitorInfo(display,&mon);
+    RECT work=mon.rcWork;
+    BOOL compact=position.compact && tone<=2;
+    int width=min(compact?460:640,work.right-work.left-20),height=compact?54:138;
+    if (pos.x==INT_MIN) {
+        pos.x=(work.left+work.right-width)/2;
+        pos.y=work.bottom-height-28;
+    }
+    int x=max(work.left,min(work.right-width,pos.x)),y=max(work.top,min(work.bottom-height,pos.y));
+    if (width!=old.right-old.left || height!=old.bottom-old.top) {
+        int diameter=compact?52:38;
+        HRGN clip=CreateRoundRectRgn(0,0,width+1,height+1,diameter,diameter);
+        if (clip && !SetWindowRgn(h,clip,FALSE)) DeleteObject(clip);
+    }
+    SetWindowPos(h,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOOWNERZORDER);
+    overlay_dirty=TRUE;
+}
 static int panel_hit(HWND h,LPARAM lp) {
     RECT r; GetClientRect(h,&r);
     int x=(short)LOWORD(lp),y=(short)HIWORD(lp);
     if (y<8 || y>45) return 0;
     if (x>=r.right-49 && x<=r.right-8) return 2;
+    if (tone<=2 && x>=r.right-228 && x<r.right-187) return 4;
+    if (tone==1 && x>=r.right-187 && x<r.right-142) return 3;
+    if (tone==3 && failed_count() && x>=r.right-172 && x<r.right-52) return 5;
     if (tone==1 && x>=r.right-142 && x<r.right-52) return 1;
     return 0;
 }
@@ -196,7 +233,7 @@ static void paint_overlay(HWND h) {
     HDC mem=overlay_dc;
     COLORREF base=RGB(32,26,34), white=RGB(255,251,249);
     COLORREF accent=tone==1?RGB(255,107,130):tone==3?RGB(255,185,127):tone==2?RGB(212,197,255):RGB(111,227,185);
-    draw_box(mem,(RECT){0,0,r.right,49},base,0);
+    draw_box(mem,(RECT){0,0,r.right,r.bottom<60?r.bottom:49},base,0);
     WCHAR top[360];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
@@ -209,8 +246,26 @@ static void paint_overlay(HWND h) {
         draw_box(mem,(RECT){x,27-amp,x+3,27+amp},accent,2);
     }
     UINT line=DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX;
-    draw_label(mem,subfont,top,(RECT){91,6,r.right-(tone==1?148:50),46},accent,line);
+    int pad=tone<=2?230:tone==3 && failed_count()?175:50;
+    if (tone==1 && r.bottom<60 && !is_paused() && !no_signal) {
+        DWORD t=audio_ms()/1000;
+        swprintf(top,COUNT(top),L"%02lu:%02lu  Запись",t/60,t%60);
+    }
+    draw_label(mem,subfont,top,(RECT){88,6,r.right-pad,46},accent,line);
+    if (tone<=2) {
+        RECT fold={r.right-224,9,r.right-190,43};
+        if (hover_action==4) draw_box(mem,fold,RGB(81,63,79),9);
+        draw_label(mem,font,r.bottom<60?L"⌄":L"⌃",fold,white,line|DT_CENTER);
+    }
+    if (tone==3 && failed_count()) {
+        RECT retry={r.right-168,9,r.right-56,43};
+        draw_box(mem,retry,hover_action==5?RGB(236,57,90):RGB(191,31,66),10);
+        draw_label(mem,subfont,L"Повторить",retry,white,line|DT_CENTER);
+    }
     if (tone==1) {
+        RECT pause={r.right-182,9,r.right-148,43};
+        draw_box(mem,pause,hover_action==3?RGB(104,82,99):RGB(66,51,65),10);
+        draw_label(mem,subfont,is_paused()?L"▶":L"Ⅱ",pause,white,line|DT_CENTER);
         RECT stop={r.right-139,9,r.right-56,43};
         draw_box(mem,stop,hover_action==1?RGB(236,57,90):RGB(191,31,66),10);
         draw_label(mem,subfont,L"Стоп",stop,white,line|DT_CENTER);
@@ -218,7 +273,7 @@ static void paint_overlay(HWND h) {
     RECT close={r.right-46,9,r.right-12,43};
     if (hover_action==2) draw_box(mem,close,RGB(94,71,86),10);
     draw_label(mem,font,L"×",close,white,line|DT_CENTER);
-    if (overlay_dirty) {
+    if (overlay_dirty && r.bottom>60) {
         draw_box(mem,(RECT){0,49,r.right,r.bottom},base,0);
         RECT body={22,51,r.right-22,r.bottom-12};
         const WCHAR *s=words_live;
@@ -289,7 +344,22 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_CLOSE: PostQuitMessage(0); return 0;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_ERASEBKGND: return 1;
+    case WM_LBUTTONDOWN:
+        if (!panel_hit(h,l)) {
+            RECT r;
+            GetWindowRect(h,&r);
+            GetCursorPos(&grip);
+            grip.x-=r.left; grip.y-=r.top;
+            dragging=TRUE; SetCapture(h);
+        }
+        return 0;
+    case WM_CAPTURECHANGED: dragging=FALSE; return 0;
     case WM_MOUSEMOVE: {
+        if (dragging && (w&MK_LBUTTON)) {
+            POINT p; GetCursorPos(&p);
+            SetWindowPos(h,NULL,p.x-grip.x,p.y-grip.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+            return 0;
+        }
         int hit=panel_hit(h,l);
         if (hit!=hover_action) {
             hover_action=hit;
@@ -302,7 +372,21 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     case WM_MOUSELEAVE: hover_action=0; InvalidateRect(h,NULL,FALSE); return 0;
     case WM_LBUTTONUP:
-        if (panel_hit(h,l)==1) send_command(1);
+        if (dragging) {
+            RECT r; GetWindowRect(h,&r);
+            dragging=FALSE; ReleaseCapture();
+            position.x=r.left; position.y=r.top; position.placed=1;
+            remember_panel(); position_panel(h);
+            return 0;
+        }
+        if (panel_hit(h,l)==3) send_command(PAUSE_INPUT);
+        else if (panel_hit(h,l)==4) {
+            position.compact=!position.compact;
+            remember_panel(); position_panel(h);
+            InvalidateRect(h,NULL,FALSE);
+        }
+        else if (panel_hit(h,l)==5) send_command(RETRY_AUDIO);
+        else if (panel_hit(h,l)==1) send_command(1);
         else if (panel_hit(h,l)==2) {
             if (tone<=2 && phase) send_command(3);
             else { ShowWindow(h,SW_HIDE); KillTimer(h,HIDE); }
@@ -393,19 +477,8 @@ void ow_status(int mode,const char *text,size_t len) {
     }
     // Never present private transcript content over other windows in quiet mode.
     if (mask_body) wcscpy(words_live,L"Откройте BloodASR для проверки настроек.");
-    if (!IsWindowVisible(window)) {
-        MONITORINFO mon={0};
-        mon.cbSize=sizeof mon;
-        GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
-        RECT work=mon.rcWork;
-        int width=min(640,work.right-work.left-20),height=138;
-        if (width!=surface_w || height!=surface_h) {
-            HRGN shape=CreateRoundRectRgn(0,0,width+1,height+1,36,36);
-            if (shape && !SetWindowRgn(window,shape,FALSE)) DeleteObject(shape);
-        }
-        SetWindowPos(window,HWND_TOPMOST,(work.left+work.right-width)/2,work.bottom-height-28,width,height,
-                     SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOOWNERZORDER);
-    }
+    if (!IsWindowVisible(window) || (position.compact && (previous_tone<=2)!=(tone<=2)))
+        position_panel(window);
     overlay_dirty=TRUE;
     InvalidateRect(window,NULL,FALSE);
     UpdateWindow(window);
@@ -474,6 +547,9 @@ int ow_open(void) {
         return 0;
     }
     SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+    DWORD pos_bytes=sizeof position;
+    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"Panel",RRF_RT_REG_BINARY,NULL,&position,&pos_bytes)!=ERROR_SUCCESS ||
+        pos_bytes!=sizeof position) ZeroMemory(&position,sizeof position);
     load_microphone();
     init_shortcut(window);
     font=make_font(19,FW_NORMAL);
@@ -528,6 +604,8 @@ int ow_next(int next_phase) {
         phase = next_phase;
     }
     static DWORD last_toggle;
+    static BOOL holding;
+    if (phase!=1) holding=FALSE;
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
         if (settings_dialog && msg.hwnd == settings_dialog && msg.message == WM_TIMER &&
@@ -535,10 +613,17 @@ int ow_next(int next_phase) {
         if (settings_dialog && IsDialogMessage(settings_dialog, &msg)) continue;
         if (file_message(&msg) || home_message(&msg)) continue;
         if (msg.hwnd == window) {
-            if ((msg.message == WM_HOTKEY && is_shortcut(msg.wParam)) ||
+            int key_action=msg.message==WM_HOTKEY?shortcut_action(msg.wParam):0;
+            if (key_action==PASTE_LAST && !phase && !settings_dialog) {
+                select_target();
+                return PASTE_LAST;
+            }
+            if (key_action==1 || key_action==HOLD_START ||
                 (msg.message == ACTION && msg.wParam == 1)) {
-                if (msg.message==WM_HOTKEY && last_toggle && (DWORD)(msg.time-last_toggle)<320) continue;
-                if (msg.message==WM_HOTKEY) last_toggle=msg.time;
+                if (key_action==HOLD_START && phase==1) continue;
+                if (key_action==1 && last_toggle && (DWORD)(msg.time-last_toggle)<220) continue;
+                if (key_action==1) last_toggle=msg.time;
+                holding=key_action==HOLD_START;
                 if (!phase) trace_stage("start",msg.message==WM_HOTKEY?1:2);
                 if (!phase && (settings_dialog || !*config.url)) {
                     trace_stage("settings.required",settings_dialog?1:2);
@@ -589,6 +674,11 @@ int ow_next(int next_phase) {
                 return (int)msg.wParam;
             }
             if (msg.message == WM_TIMER && msg.wParam == POLL) {
+                if (holding && phase==1 && !hold_pressed()) {
+                    holding=FALSE;
+                    select_target();
+                    return 1;
+                }
                 if (response_ready(1)) { behind=phase==1; return 7; }
                 if (response_ready(0)) return 6;
                 if (phase == 3 && file_ready()) return 10;
@@ -632,10 +722,10 @@ int ow_deliver(const char *text,size_t len,int copy) {
     WCHAR *value=wide(text,len,&n);
     if (!value) return 0;
     int result=copy_text(value,n);
-    if (!copy) {
+    if (copy!=1) {
         DWORD sequence=GetClipboardSequenceNumber();
         if (!behind) { keep_tail(value); recorded_text=TRUE; }
-        if (result && (config.options&INSERT_TEXT) && same_target()) {
+        if (result && (copy==2 || (config.options&INSERT_TEXT)) && same_target()) {
             // Wait briefly for the stop shortcut to be released. Never paste over
             // an unrelated clipboard item or into a newly focused window.
             for (int i=0;i<25 && modifiers_held();i++) Sleep(10);
@@ -650,6 +740,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
                 if (SendInput(4,keys,sizeof(INPUT))==4) result=1;
             }
         }
+        if (copy==2) { free(value); return result; }
         trace_stage("delivery",(DWORD)result);
         trace_stage("asr.ms",last_asr);
         trace_stage("llm.ms",last_llm);
@@ -668,6 +759,7 @@ void ow_close(void) {
     if (live) DestroyIcon(live);
     if (standby && standby != app_icon) DestroyIcon(standby);
     UnregisterHotKey(window, 2);
+    release_extra();
     release_shortcut();
     home_close();
     DeleteObject(subfont);

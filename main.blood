@@ -310,6 +310,10 @@ fn run() needs { Desktop } {
                 s = Session {}
                 Desktop.status(4, "Отменено")
             }
+        } else if event == 18 && s.phase == .Idle {
+            if history.last != "" && Desktop.deliver(history.last, 2) != 0 {
+                Desktop.status(4, "Последний текст в буфере обмена")
+            } else { Desktop.status(3, "Нет текста для вставки") }
         } else if (event == 4 || event == 11) && s.phase == .Idle {
             let saved = if event == 4 { history.last.clone() } else { history.raw.clone() }
             if saved != "" && Desktop.deliver(saved, 1) == 2 {
