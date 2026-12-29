@@ -59,7 +59,22 @@ fn parse_text(bytes: [u8]) -> str {
 
 fn append_preview(previous: str, fragment: str) -> str {
     if fragment == "" { return previous.clone() }
-    let value = if previous == "" { fragment.clone() } else { "$previous $fragment" }
+    let max_match = std.num.min(128u64, std.num.min(previous.len(), fragment.len()))
+    let suffix = fragment.clone()
+    let length = max_match
+    while length > 0 {
+        let end = fragment.floor_char_boundary(length)
+        if end > 0 && (end == fragment.len() || fragment[end..].starts_with(" ")) {
+            let prefix = fragment[..end].clone()
+            if previous == prefix || previous.ends_with(" $prefix") {
+                suffix = fragment[end..].trim().clone()
+                break
+            }
+        }
+        length = length - 1
+    }
+    if suffix == "" { return previous.clone() }
+    let value = if previous == "" { suffix.clone() } else { "$previous $suffix" }
     if value.len() <= 20000 { return value }
     let start = value.floor_char_boundary(value.len() - 20000)
     value[start..].clone()

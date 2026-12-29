@@ -21,6 +21,7 @@ extern service Desktop {
     fn status(mode: i32, text: [u8]) = "ow_status"
     fn start() -> i32 = "ow_start"
     fn capture(stop: i32, mut dest: [u8]) -> i32 = "ow_capture"
+    fn speech(data: [u8]) -> i32 = "ow_speech"
     fn enqueue(pcm: [u8]) -> i32 = "ow_enqueue"
     fn dequeue(mut pcm: [u8]) -> i32 = "ow_dequeue"
     fn settle(action: i32) = "ow_settle"
@@ -102,8 +103,15 @@ fn pump(mut s: Session, stop: bool) needs { Desktop } {
         }
         return
     }
-    if s.preview_start() is .Some(from) {
-        if !send(s, from, true) {
+    if !s.preview || s.pending || count == 0 || s.pcm.len() - s.sent < 40000 { return }
+    let signal = Desktop.speech(s.pcm.view_range(s.sent, s.pcm.len()))
+    if signal == 0 {
+        s.sent = s.pcm.len() - 8000
+        return
+    }
+    if s.preview_window(signal == 2) is .Some(from) {
+        let start = if from >= 11200 && s.pcm.len() - from + 11200 <= PREVIEW_LIMIT { from - 11200 } else { from }
+        if !send(s, start, true) {
             s.pending = false
             Desktop.status(7, "Превью недоступно · запись продолжается")
         } else { s.batch = s.batch + 1 }

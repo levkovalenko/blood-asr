@@ -28,8 +28,13 @@ fn Session.add(mut s: Session, part: [u8]) -> bool {
 }
 
 fn Session.preview_start(mut s: Session) -> Option<u64> {
+    s.preview_window(false)
+}
+
+fn Session.preview_window(mut s: Session, pause: bool) -> Option<u64> {
     let size = s.pcm.len()
-    if s.phase != .Recording || !s.preview || s.pending || size - s.sent < PREVIEW_PERIOD {
+    let period = if pause { 40000u64 } else { PREVIEW_PERIOD }
+    if s.phase != .Recording || !s.preview || s.pending || size - s.sent < period {
         return .None
     }
     let from = if size - s.sent > PREVIEW_LIMIT { size - PREVIEW_LIMIT } else { s.sent }

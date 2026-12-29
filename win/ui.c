@@ -596,13 +596,14 @@ int ow_next(int next_phase) {
         return 14;
     }
     if (next_phase!=1) reset_command();
+    if (has_pending()) SetTimer(window,POLL,40,NULL);
     if (phase != next_phase) {
         if (!phase) {
             if (!file_active()) RegisterHotKey(window, 2, MOD_NOREPEAT, VK_ESCAPE);
             SetTimer(window, POLL, 40, NULL);
         } else if (!next_phase) {
             UnregisterHotKey(window, 2);
-            KillTimer(window, POLL);
+            if (!has_pending()) KillTimer(window, POLL);
         }
         phase = next_phase;
     }
@@ -632,6 +633,11 @@ int ow_next(int next_phase) {
                     trace_stage("settings.required",settings_dialog?1:2);
                     ow_settings();
                     if (settings_dialog) SetDlgItemText(settings_dialog,410,L"Сохраните настройки или закройте окно перед диктовкой.");
+                    continue;
+                }
+                if (phase!=1 && queue_full()) {
+                    const char full[]="Очередь заполнена. Повторите отправку или очистите её в трее.";
+                    ow_status(3,full,sizeof full-1);
                     continue;
                 }
                 if (!phase && final_busy() && file_active()) {
@@ -684,6 +690,11 @@ int ow_next(int next_phase) {
                 return (int)msg.wParam;
             }
             if (msg.message == WM_TIMER && msg.wParam == POLL) {
+                if (!file_active() && has_pending() && !final_busy()) {
+                    behind=phase==1;
+                    return 14;
+                }
+                if (phase==1 && queue_full()) return 1;
                 if (phase==1 && voice_command() && audio_ms()>=55000) return 1;
                 if (holding && phase==1 && !hold_pressed()) {
                     holding=FALSE;

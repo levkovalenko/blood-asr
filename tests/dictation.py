@@ -59,6 +59,9 @@ def shortcut(): chord(17,18,32)
 calls=[]
 scenario=[]
 recordings=[]
+file_parts=[]
+file_run=False
+file_barrier=threading.Event()
 def process_stats(proc):
     class Stats(c.Structure):
         _fields_=[("cb",w.DWORD),("faults",w.DWORD),("peak",c.c_size_t),("ws",c.c_size_t),("pad",c.c_size_t*6)]
@@ -103,6 +106,14 @@ class Server(BaseHTTPRequestHandler):
         if len(pcm)==32000 and not any(pcm):
             self.send_json({"text":""})
             return
+        if file_run and name=="recording.wav":
+            part=1+len(file_parts)
+            file_parts.append(pcm)
+            if part==3: file_barrier.set()
+            if part==1: assert file_barrier.wait(6),"missing concurrent requests"
+            if part==2: time.sleep(.28)
+            self.send_json({"text":f"Part {part}"})
+            return
         if scenario and name=="recording.wav":
             recordings.append(pcm)
             tag=scenario.pop(0)
@@ -114,7 +125,7 @@ class Server(BaseHTTPRequestHandler):
             if tag=="slow": time.sleep(1.2)
             self.send_json({"text":tag+" "})
             return
-        assert len(pcm)>=64000 and any(pcm)
+        assert len(pcm)>=(40000 if name=="preview.wav" else 64000) and any(pcm)
         print("WinHTTP received",name,len(pcm),flush=True)
         if name=="preview.wav":
             text="Промежуточный текст"
@@ -342,6 +353,34 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 time.sleep(.42)
                 chord(117)
                 wait("voice edit replaces selection",lambda:txt(field)=="INITIAL SELECTION")
+                post(panel,0x8000+21,5,0)
+                dlg=wait("file settings",lambda:find("#32770","BloodASR    /    Настройки"))
+                send(ctrl(dlg,306),241,0,0)
+                post(ctrl(dlg,1),245,0,0)
+                wait("disable corrections",lambda:not visible(dlg))
+                post(panel,0x8000+21,13,0)
+                wait("restore dashboard",lambda:visible(home))
+                click(617)
+                prefs=wait("file options",lambda:find("#32770","Словарь и стиль"))
+                send(ctrl(prefs,805),0x14e,2,0)
+                send(ctrl(prefs,806),0x14e,2,0)
+                post(ctrl(prefs,1),245,0,0)
+                wait("three workers, SubRip",lambda:not visible(prefs))
+                pcm=(Path("speech.pcm").read_bytes()*30)[:32000*30]
+                with wave.open("fixture.wav","wb") as file:
+                    file.setframerate(16000)
+                    file.setsampwidth(2)
+                    file.setnchannels(1)
+                    file.writeframes(pcm)
+                file_run=True
+                click(611)
+                progress=wait("open WAV",lambda:find("#32770","BloodASR    /    Расшифровка файла"))
+                wait("complete file",lambda:txt(ctrl(progress,2))=="Закрыть",20)
+                output=Path("test.srt").read_text(encoding="utf-8")
+                assert len(file_parts)>=3 and b"".join(file_parts)==pcm,(len(file_parts),ascii(txt(ctrl(progress,503))))
+                assert output.startswith("1\n00:00:00,000 --> ") and "00:00:30,000" in output,output
+                assert [line for line in output.splitlines() if line.startswith("Part")]==[f"Part {i+1}" for i in range(len(file_parts))]
+                print("PASS: media decoding, 3 concurrent POSTs, exact audio coverage, ordered SRT",flush=True)
         finally:
             target.terminate()
             target.wait()

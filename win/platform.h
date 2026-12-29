@@ -151,3 +151,4 @@ BOOL voice_command(void);
 void reset_command(void);
 const WCHAR *command_source(void);
 BOOL can_replace_selection(void);
+BOOL queue_full(void);

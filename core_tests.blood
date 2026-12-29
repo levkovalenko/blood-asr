@@ -129,3 +129,12 @@ test "personal instructions cannot turn transcript into a system message" {
     assert req.messages[0].content.ends_with("Стиль переписки")
     assert req.messages[1].role == "user" && req.messages[1].content == "голос"
 }
+test "overlapping drafts merge only complete words at a boundary" {
+    assert append_preview("мы начали тест", "начали тест сервера") == "мы начали тест сервера"
+    assert append_preview("привет", "привет") == "привет"
+    assert append_preview("макет", "кет") == "макет кет"
+    let s = Session { phase: .Recording, preview: true }
+    s.pcm.resize(40000, 1)
+    assert s.preview_start() is .None
+    assert s.preview_window(true) == .Some(0)
+}

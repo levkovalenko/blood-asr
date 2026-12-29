@@ -53,12 +53,23 @@ void select_target(void) {
 
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static WCHAR selected_device[MAXPNAMELEN];
+static WAVEFORMATEX capture_format={WAVE_FORMAT_PCM,1,16000,32000,2,16,0};
+static UINT cached_device=WAVE_MAPPER;
+static void find_microphone(void) {
+    cached_device=WAVE_MAPPER;
+    if (!*selected_device) return;
+    for (UINT i=0;i<waveInGetNumDevs();i++) {
+        WAVEINCAPSW caps={0};
+        if (!waveInGetDevCapsW(i,&caps,sizeof caps) && !wcscmp(selected_device,caps.szPname)) { cached_device=i; return; }
+    }
+}
 static MMRESULT capture_error;
 
 void load_microphone(void) {
     DWORD bytes=sizeof selected_device;
     if (RegGetValue(HKEY_CURRENT_USER,prefs,L"InputDevice",RRF_RT_REG_SZ,NULL,selected_device,&bytes)!=ERROR_SUCCESS)
         selected_device[0]=0;
+    find_microphone();
 }
 
 void list_microphones(HWND dlg) {
@@ -88,6 +99,7 @@ BOOL save_microphone(HWND dlg) {
     if (RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"InputDevice",REG_SZ,name,(DWORD)(wcslen(name)+1)*sizeof(WCHAR))!=ERROR_SUCCESS)
         return FALSE;
     wcscpy(selected_device,name);
+    find_microphone();
     return TRUE;
 }
 
@@ -104,14 +116,16 @@ static int start_device(const WCHAR *name) {
     recorded=0; draft=0; level=0; paused=FALSE;
     UINT device=WAVE_MAPPER;
     if (*name) {
-        for (UINT i=0;i<waveInGetNumDevs();i++) {
+        WAVEINCAPSW known={0};
+        if (cached_device!=WAVE_MAPPER && !waveInGetDevCapsW(cached_device,&known,sizeof known) &&
+            !wcscmp(known.szPname,name)) device=cached_device;
+        for (UINT i=0;device==WAVE_MAPPER && i<waveInGetNumDevs();i++) {
             WAVEINCAPSW caps={0};
             if (!waveInGetDevCapsW(i,&caps,sizeof caps) && !wcscmp(name,caps.szPname)) { device=i; break; }
         }
         if (device==WAVE_MAPPER) { capture_error=MMSYSERR_BADDEVICEID; return 0; }
     }
-    WAVEFORMATEX fmt = {WAVE_FORMAT_PCM, 1, 16000, 32000, 2, 16, 0};
-    capture_error=waveInOpen(&mic, device, &fmt, 0, 0, CALLBACK_NULL);
+    capture_error=waveInOpen(&mic, device, &capture_format, 0, 0, CALLBACK_NULL);
     if (capture_error!=MMSYSERR_NOERROR) { mic=NULL; return 0; }
     first=0;
     memset(blocks,0,sizeof blocks);
@@ -233,6 +247,7 @@ typedef struct Clip {
 } Clip;
 static Clip *waiting, *tail, *active, *failed;
 static int failures;
+static size_t queue_bytes;
 const WCHAR *command_source(void) { return active && active->selection?active->selection:L""; }
 BOOL can_replace_selection(void) {
     if (!active || !active->selection) return TRUE;
@@ -256,6 +271,14 @@ BOOL has_signal(const uint8_t *pcm,size_t bytes) {
     }
     return FALSE;
 }
+// Energy gate for previews. A quiet tail can close a phrase early.
+int ow_speech(const uint8_t *pcm,size_t n) {
+    if (!has_signal(pcm,n)) return 0;
+    size_t tail=PCM_SECOND/5;
+    return n>tail && !has_signal(pcm+n-tail,tail)?2:1;
+}
+
+BOOL queue_full(void) { return queue_bytes>=32u*1024*1024; }
 static void push(Clip *item) {
     item->next=NULL;
     if (tail) tail->next=item;
@@ -263,7 +286,7 @@ static void push(Clip *item) {
     tail=item;
 }
 static void erase(Clip *item) {
-    if (item) { forget(item->selection); SecureZeroMemory(item,sizeof *item+item->size); free(item); }
+    if (item) { queue_bytes-=item->size; forget(item->selection); SecureZeroMemory(item,sizeof *item+item->size); free(item); }
 }
 int ow_enqueue(const uint8_t *pcm,size_t len) {
     if (!len || len>64u*PCM_SECOND) return -1;
@@ -274,6 +297,7 @@ int ow_enqueue(const uint8_t *pcm,size_t len) {
     item->window=target_window;
     item->focus=target_focus;
     item->size=n;
+    queue_bytes+=n;
     item->first=draft;
     item->selection=selection; selection=NULL;
     memcpy(item->pcm,pcm,n);
