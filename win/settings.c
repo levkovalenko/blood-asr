@@ -1,0 +1,262 @@
+#include "platform.h"
+#include "routes.h"
+#include <wincred.h>
+#include <commctrl.h>
+
+Settings config, editor;
+HWND settings_dialog;
+static int loading;
+static WCHAR editor_id[] = L"OpenWhisprLite/editor-v1";
+static WCHAR vault_id[] = L"OpenWhisprLite/remote-v1";
+// Windows 10+ allows 5 * 512 bytes (the MinGW macro still uses the old 512 limit).
+_Static_assert(sizeof(Settings) <= 5 * 512, "credential too large");
+
+BOOL parse_url(const Settings *s, Endpoint *ep) {
+    URL_COMPONENTS c = {0};
+    c.dwStructSize = sizeof(c);
+    c.lpszHostName = ep->host;
+    c.dwHostNameLength = COUNT(ep->host);
+    c.lpszUrlPath = ep->path;
+    c.dwUrlPathLength = COUNT(ep->path);
+    if (wcspbrk(s->url, L" \r\n\t#?@\\") ||
+        !WinHttpCrackUrl(s->url, 0, 0, &c) || !c.dwHostNameLength || !c.nPort ||
+        !c.dwUrlPathLength || ep->path[0] != L'/' || !ep->path[1]) return FALSE;
+    ep->port = c.nPort;
+    ep->https = c.nScheme == INTERNET_SCHEME_HTTPS;
+    return ep->https || (c.nScheme == INTERNET_SCHEME_HTTP && s->plain_http);
+}
+
+static BOOL valid(const Settings *s) {
+    Endpoint ep;
+    if (s->url[COUNT(s->url)-1] || s->key[COUNT(s->key)-1] ||
+        s->model[COUNT(s->model)-1] || s->language[COUNT(s->language)-1]) return FALSE;
+    for (const WCHAR *p = s->key; *p; ++p) if (*p < 33 || *p > 126) return FALSE;
+    return *s->model && !wcspbrk(s->model, L"\r\n\t") &&
+           !wcspbrk(s->language, L" \r\n\t") && parse_url(s, &ep);
+}
+
+static const WCHAR run_path[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static const WCHAR run_name[] = L"OpenWhisprLite";
+static BOOL startup_enabled(void) {
+    DWORD bytes = 0;
+    return RegGetValueW(HKEY_CURRENT_USER, run_path, run_name, RRF_RT_REG_SZ,
+                        NULL, NULL, &bytes) == ERROR_SUCCESS;
+}
+
+static BOOL set_startup(BOOL enable) {
+    if (!enable) {
+        if (!startup_enabled()) return TRUE;
+        return RegDeleteKeyValueW(HKEY_CURRENT_USER, run_path, run_name) == ERROR_SUCCESS;
+    }
+    WCHAR path[260], command[261];
+    DWORD len = GetModuleFileNameW(NULL, path, COUNT(path));
+    if (!len || len + 15 > 260) return FALSE;
+    swprintf(command, COUNT(command), L"\"%ls\" --background", path);
+    return RegSetKeyValueW(HKEY_CURRENT_USER, run_path, run_name, REG_SZ, command,
+                (DWORD)((wcslen(command)+1)*sizeof(WCHAR))) == ERROR_SUCCESS;
+}
+
+static BOOL read_one(WCHAR *id, Settings *dest) {
+    PCREDENTIALW saved = NULL;
+    if (!CredReadW(id, CRED_TYPE_GENERIC, 0, &saved)) return FALSE;
+    if (saved->CredentialBlobSize == sizeof *dest)
+        memcpy(dest, saved->CredentialBlob, sizeof *dest);
+    SecureZeroMemory(saved->CredentialBlob, saved->CredentialBlobSize);
+    CredFree(saved);
+    if (valid(dest)) return TRUE;
+    SecureZeroMemory(dest, sizeof *dest);
+    return FALSE;
+}
+
+BOOL load_settings(void) {
+    read_one(editor_id, &editor);
+    if (read_one(vault_id, &config)) return TRUE;
+    wcscpy(config.model, L"openai/whisper-large-v3-turbo");
+    wcscpy(config.language, L"ru");
+    config.enabled = TRUE;
+    config.options = INSERT_TEXT;
+    return FALSE;
+}
+
+static BOOL write_one(WCHAR *id, Settings *s) {
+    if (!*s->url) return CredDeleteW(id, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+    CREDENTIALW item = {0};
+    item.Type = CRED_TYPE_GENERIC;
+    item.TargetName = id;
+    item.UserName = L"dictation";
+    item.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    item.CredentialBlob = (LPBYTE)s;
+    item.CredentialBlobSize = sizeof *s;
+    return CredWriteW(&item, 0);
+}
+
+static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
+    Settings *prior = base == 200 ? &config : &editor;
+    GetDlgItemText(dlg, base+1, s->url, COUNT(s->url));
+    GetDlgItemText(dlg, base+2, s->model, COUNT(s->model));
+    GetDlgItemText(dlg, base+4, s->key, COUNT(s->key));
+    s->enabled = IsDlgButtonChecked(dlg, base+6);
+    s->plain_http = IsDlgButtonChecked(dlg, base+8);
+    if (base == 200) {
+        GetDlgItemText(dlg, 203, s->language, COUNT(s->language));
+        if (IsDlgButtonChecked(dlg, 207)) s->options |= INSERT_TEXT;
+        if (IsDlgButtonChecked(dlg, 402)) s->options |= QUIET_MODE;
+    } else if (!lookup && !s->enabled && !*s->url && !*s->key) {
+        SecureZeroMemory(s, sizeof *s);
+        return TRUE;
+    }
+    if (!normalize(s->url, COUNT(s->url), base)) return FALSE;
+    if (IsDlgButtonChecked(dlg, base+5)) SecureZeroMemory(s->key, sizeof s->key);
+    else if (!*s->key && !wcscmp(prior->url, s->url)) wcscpy(s->key, prior->key);
+    if (lookup) {
+        wcscpy(s->model, L"catalog");
+        if (!catalog_url(s->url, base)) return FALSE;
+    }
+    return valid(s);
+}
+
+static BOOL save(HWND dlg) {
+    Settings a = {0}, b = {0};
+    BOOL ok = FALSE;
+    const WCHAR *warning = NULL;
+    if (!read_fields(dlg, 200, &a, FALSE) || !read_fields(dlg, 300, &b, FALSE)) {
+        warning = L"Проверьте адреса, модели и ключи. Для HTTP нужно отдельное разрешение. "
+                  L"Чтобы отключить LLM без настройки, очистите её адрес и ключ.";
+    } else if (!write_one(vault_id, &a)) {
+        warning = L"Не удалось сохранить настройки ASR в диспетчере учётных данных.";
+    } else if (!write_one(editor_id, &b)) {
+        write_one(vault_id, &config);
+        warning = L"Не удалось сохранить параметры LLM.";
+    } else if (!set_startup(IsDlgButtonChecked(dlg, 401))) {
+        write_one(vault_id, &config);
+        write_one(editor_id, &editor);
+        warning = L"Не удалось изменить автозапуск. Проверьте права и длину пути к приложению.";
+    } else {
+        config = a;
+        editor = b;
+        ok = TRUE;
+    }
+    SecureZeroMemory(&a, sizeof a);
+    SecureZeroMemory(&b, sizeof b);
+    if (warning) MessageBox(dlg, warning, TITLE, MB_ICONWARNING);
+    return ok;
+}
+
+static void populate(HWND dlg, int base, const Settings *s) {
+    SendDlgItemMessage(dlg, base+1, EM_SETLIMITTEXT, COUNT(s->url)-1, 0);
+    SendDlgItemMessage(dlg, base+2, CB_LIMITTEXT, COUNT(s->model)-1, 0);
+    SendDlgItemMessage(dlg, base+4, EM_SETLIMITTEXT, COUNT(s->key)-1, 0);
+    SetDlgItemText(dlg, base+1, s->url);
+    SendDlgItemMessage(dlg, base+1, EM_SETCUEBANNER, TRUE, (LPARAM)L"https://server/v1");
+    SetDlgItemText(dlg, base+2, s->model);
+    if (*s->key) SendDlgItemMessage(dlg, base+4, EM_SETCUEBANNER, TRUE,
+        (LPARAM)L"Сохранён для прежнего адреса");
+    EnableWindow(GetDlgItem(dlg, base+5), *s->key != 0);
+    CheckDlgButton(dlg, base+6, s->enabled);
+    CheckDlgButton(dlg, base+8, s->plain_http);
+}
+
+static void stop_lookup(HWND dlg) {
+    KillTimer(dlg, 15);
+    cancel_models();
+    loading = 0;
+    EnableWindow(GetDlgItem(dlg, 209), TRUE);
+    EnableWindow(GetDlgItem(dlg, 309), TRUE);
+}
+
+static void query(HWND dlg, int base) {
+    Settings s = {0};
+    if (!read_fields(dlg, base, &s, TRUE)) {
+        SetDlgItemText(dlg, 410, L"Укажите сервер или URL /v1. Для HTTP включите разрешение.");
+    } else if (!load_models(&s)) {
+        SetDlgItemText(dlg, 410, L"Повторите запрос позже или введите имя модели вручную.");
+    } else {
+        loading = base;
+        EnableWindow(GetDlgItem(dlg, 209), FALSE);
+        EnableWindow(GetDlgItem(dlg, 309), FALSE);
+        SetDlgItemText(dlg, 410, L"Запрашиваю список моделей…");
+        SetTimer(dlg, 15, 75, NULL);
+    }
+    SecureZeroMemory(&s, sizeof s);
+}
+
+void ow_models(int code, const char *names, size_t len) {
+    HWND dlg = settings_dialog;
+    if (!dlg || !loading) return;
+    HWND combo = GetDlgItem(dlg, loading + 2);
+    stop_lookup(dlg);
+    int n = 0;
+    WCHAR *items = wide(names, len, &n);
+    if (!items) {
+        WCHAR status[190];
+        if (code > 0) swprintf(status, COUNT(status),
+            L"Список моделей недоступен (HTTP %d). Введите имя вручную.", code);
+        else wcscpy(status, L"Нет связи с сервером. Проверьте адрес или укажите модель вручную.");
+        SetDlgItemText(dlg, 410, status);
+        return;
+    }
+    WCHAR old[160];
+    GetWindowText(combo, old, COUNT(old));
+    SendMessage(combo, CB_RESETCONTENT, 0, 0);
+    for (WCHAR *p = items; p && *p; ) {
+        WCHAR *next = wcschr(p, L'\n');
+        if (next) *next++ = 0;
+        SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)p);
+        p = next;
+    }
+    free(items);
+    int found = *old ? (int)SendMessage(combo, CB_FINDSTRINGEXACT, -1, (LPARAM)old) : -1;
+    SendMessage(combo, CB_SETCURSEL, found < 0 ? 0 : found, 0);
+    SetDlgItemText(dlg, 410, L"Список получен. Проверьте имя модели перед сохранением.");
+    SetFocus(combo);
+    SendMessage(combo, CB_SHOWDROPDOWN, TRUE, 0);
+}
+
+static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
+    (void)l;
+    if (msg == WM_INITDIALOG) {
+        populate(dlg, 200, &config);
+        populate(dlg, 300, &editor);
+        SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);
+        SetDlgItemText(dlg, 203, config.language);
+        CheckDlgButton(dlg, 207, !!(config.options & INSERT_TEXT));
+        CheckDlgButton(dlg, 402, !!(config.options & QUIET_MODE));
+        CheckDlgButton(dlg, 401, startup_enabled());
+        return TRUE;
+    }
+    if (msg == WM_COMMAND) {
+        int id = LOWORD(w);
+        if ((id == 201 || id == 301) && HIWORD(w) == EN_CHANGE)
+            CheckDlgButton(dlg, id+7, BST_UNCHECKED);
+        if (loading && ((HIWORD(w) == EN_CHANGE && (id == loading+1 || id == loading+4)) ||
+                        id == loading+5 || id == loading+8)) {
+            stop_lookup(dlg);
+            SetDlgItemText(dlg, 410, L"Данные изменились. Обновите список.");
+        }
+        if (id == 209 || id == 309) query(dlg, id-9);
+        if (id == IDCANCEL || (id == IDOK && save(dlg))) DestroyWindow(dlg);
+    }
+    if (msg == WM_CLOSE) { DestroyWindow(dlg); return TRUE; }
+    if (msg == WM_DESTROY) { stop_lookup(dlg); settings_dialog = NULL; }
+    return FALSE;
+}
+
+BOOL edit_settings(void) {
+    if (!settings_dialog) settings_dialog = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(101), NULL, procedure);
+    if (!settings_dialog) {
+        MessageBox(NULL, L"Не удалось открыть настройки.", TITLE, MB_ICONERROR);
+        return FALSE;
+    }
+    ShowWindow(settings_dialog, SW_RESTORE);
+    SetForegroundWindow(settings_dialog);
+    return TRUE;
+}
+
+int ow_preview(void) { return config.enabled && !(config.options & QUIET_MODE); }
+
+uint64_t ow_option(int which, char *out, size_t cap) {
+    const WCHAR *value = which == 2 ? (editor.enabled ? editor.model : L"") :
+        which == 1 ? config.language : (*config.url ? config.model : L"");
+    int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, out, (int)cap, NULL, NULL);
+    return n > 0 ? (uint64_t)n - 1 : 0;
+}

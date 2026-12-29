@@ -1,0 +1,159 @@
+name: Windows x64
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      mode: ${{ steps.meta.outputs.mode }}
+      artifact: ${{ steps.pe.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 libcurl4-openssl-dev
+      - name: Verify dependencies, build and test
+        run: bash scripts/ci.sh
+      - name: Check release mode
+        id: meta
+        env:
+          ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+        run: |
+          echo "version=$(cat out/version.txt)" >> "$GITHUB_OUTPUT"
+          mode=unsigned
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
+            case "$ENABLED" in
+              true) mode=signed ;;
+              false|'') ;;
+              *) echo "Invalid SIGNPATH_ENABLED value" >&2; exit 1 ;;
+            esac
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Stage portable files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: portable-files
+          path: out/bundle/
+          if-no-files-found: error
+      - name: Isolate the executable for signing
+        id: pe
+        if: steps.meta.outputs.mode == 'signed'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-pe
+          path: out/OpenWhisprLite.exe
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.mode == 'signed'
+    environment: signpath
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Request approval for this build
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-pe
+          path: signed/OpenWhisprLite.exe
+          if-no-files-found: error
+
+  verify:
+    needs: [build, sign]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((needs.build.outputs.mode == 'unsigned' && needs.sign.result == 'skipped') ||
+       (needs.build.outputs.mode == 'signed' && needs.sign.result == 'success'))
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      MODE: ${{ needs.build.outputs.mode }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: portable-files
+          path: out/bundle
+      - if: env.MODE == 'signed'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signed-pe
+          path: out/signed
+      - name: Verify Windows metadata and Authenticode, then package
+        shell: pwsh
+        run: |
+          if ($env:MODE -eq 'signed') {
+            Copy-Item out/signed/OpenWhisprLite.exe out/bundle/OpenWhisprLite.exe -Force
+          }
+          ./scripts/verify.ps1 -Version $env:VERSION -Mode $env:MODE
+          Set-Content out/version.txt $env:VERSION -Encoding ascii
+          python scripts/package.py $env:MODE
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-x64-${{ env.MODE }}
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    needs: [build, verify]
+    if: >-
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      needs.build.result == 'success' && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-x64-${{ needs.build.outputs.mode }}
+          path: dist
+      - name: Create a private release draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.build.outputs.mode }}
+        run: |
+          cd dist
+          sha256sum --check *.zip.sha256
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          {
+            echo "Windows x64 tray client for dictation, optional text correction and long recordings using your own endpoints."
+            echo
+            echo "This preview is **$MODE**. Review the [Code signing policy]($url/README.md#code-signing-policy) and [Privacy policy]($url/PRIVACY.md)."
+            echo
+            echo "[Setup instructions in Russian]($url/README.ru.md)"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" ./*.zip ./*.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "OpenWhispr Lite $GITHUB_REF_NAME ($MODE)" --notes-file notes.md

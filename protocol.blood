@@ -1,0 +1,62 @@
+namespace dictate
+
+// One channel, signed 16-bit little-endian samples. Nothing is written to disk.
+const RATE: u64 = 16000
+const BYTES_PER_SEC: u64 = RATE * 2
+const MAX_BYTES: u64 = 300 * BYTES_PER_SEC
+const PREVIEW_LIMIT: u64 = 8 * BYTES_PER_SEC
+const PREVIEW_PERIOD: u64 = 2 * BYTES_PER_SEC
+const BOUNDARY: str = "----OWLite9713f03c42de470cbbce76daca783565"
+
+fn wav(mut out: std.bytes.Bytes, pcm: [u8]) {
+    out.push_str("RIFF")
+    out.push_u32_le((36 + pcm.len()).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(1)
+    out.push_u32_le(RATE.to_u32())
+    out.push_u32_le(BYTES_PER_SEC.to_u32())
+    out.push_u16_le(2)
+    out.push_u16_le(16)
+    out.push_str("data")
+    out.push_u32_le(pcm.len().to_u32())
+    out.push_bytes(pcm)
+}
+
+fn field(mut out: std.bytes.Bytes, key: str, value: str) {
+    out.push_str("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n")
+}
+
+fn safe_field(value: str) -> bool {
+    !value.contains("\r") && !value.contains("\n") && !value.contains(BOUNDARY)
+}
+
+fn multipart(pcm: [u8], model: str, lang: str, preview: bool) -> std.bytes.Bytes {
+    let name = if preview { "preview.wav" } else { "recording.wav" }
+    let body = std.bytes.Bytes.with_capacity(pcm.len() + 2048)
+    field(mut body, "model", model)
+    if lang != "" { field(mut body, "language", lang) }
+    field(mut body, "response_format", "json")
+    body.push_str("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\nContent-Type: audio/wav\r\n\r\n")
+    wav(mut body, pcm)
+    body.push_str("\r\n--$BOUNDARY--\r\n")
+    body
+}
+
+@derive(std.Json)
+struct Transcript { text: str }
+
+fn parse_text(bytes: [u8]) -> str {
+    let t = std.json.decode_bytes<Transcript>(bytes) ?? Transcript { text: "" }
+    if t.text.contains("\u{0}") { return "" }
+    t.text.trim()
+}
+
+fn append_preview(previous: str, fragment: str) -> str {
+    if fragment == "" { return previous.clone() }
+    let value = if previous == "" { fragment.clone() } else { "$previous $fragment" }
+    if value.len() <= 20000 { return value }
+    let start = value.floor_char_boundary(value.len() - 20000)
+    value[start..].clone()
+}

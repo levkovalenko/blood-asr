@@ -1,0 +1,9 @@
+Package {
+    name: "dictate"
+    version: "0.2.1"
+    entry: "dictate.main"
+    windows: Windows { product: "OpenWhispr Lite", description: "Remote dictation" }
+    ffi: Ffi {
+        symbols: ["ow_*"]
+    }
+}

@@ -1,0 +1,23 @@
+# Privacy policy for OpenWhispr Lite
+
+The Windows app has no analytics, update checks, advertising, project account or default server. You choose the servers and control when to use them. A server may be on your PC, your private network or the internet. Its operator controls logging, processing and retention. Check the operator’s policy before sending anyone’s voice or confidential information.
+
+## Requests you initiate
+
+- **Load models** sends a GET request to the selected server with its configured credentials. No audio is needed.
+- **Dictation** starts with the dictation hotkey. The microphone icon turns red during recording. If preview is active, the app sends short audio batches during recording. Stopping sends the complete recording for a final transcription. Quiet mode suppresses previews and their requests. Canceling cannot recall data already transmitted.
+- **File transcription** sends decoded audio in batches of up to a minute to the speech server. The first audio track is used. Video frames and the original file path are not sent as part of the audio request.
+- **Optional correction** sends the transcript and a correction instruction to the selected language model, once per dictation or file batch. This server receives text. It can be different from the speech server.
+
+Each service receives the selected model name, a bearer token if configured, and ordinary connection metadata such as the client IP address. Speech requests can include a language code. Use HTTPS. Allowing HTTP for a service explicitly permits sending its data and key in clear text. The client does not follow redirects.
+
+## On the PC
+
+- Settings and keys use Windows Credential Manager under `OpenWhisprLite/remote-v1` and `OpenWhisprLite/editor-v1`. Programs running as your Windows user may have access to those entries.
+- The client buffers microphone audio in memory. It keeps the latest successful dictation and raw transcript available until replacement or exit. Text you insert or copy may persist in the receiving application or in clipboard history and sync.
+- File transcription saves unencrypted UTF-8 text at your chosen destination. Correction also creates a sibling `.asr.txt` file. Canceling leaves completed output on disk.
+- Optional startup adds `OpenWhisprLite` to the current user’s Windows Run registry key. It does not start recording.
+
+## Removal
+
+Disable startup, save settings and exit from the tray. Delete both credentials in Windows Credential Manager and remove the app folder. Delete any output files and clipboard history you no longer want. Ask the relevant server operator about copies stored remotely. Avoid posting private recordings, transcripts, server addresses or credentials in public issues.

@@ -1,0 +1,58 @@
+#pragma code_page(65001)
+#include <windows.h>
+101 DIALOGEX 0, 0, 492, 306
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "OpenWhispr Lite    /    Настройки"
+FONT 9, "Segoe UI"
+BEGIN
+    GROUPBOX "1    Распознавание речи · ASR", -1, 8, 6, 235, 190
+    LTEXT "Сервер или полный URL транскрипции", -1, 17, 20, 214, 11
+    EDITTEXT 201, 17, 33, 217, 15, ES_AUTOHSCROLL
+    LTEXT "Ключ API   ·   без префикса Bearer", -1, 17, 52, 210, 10
+    EDITTEXT 204, 17, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
+    CONTROL "Удалить сохранённый ключ ASR", 205, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 81, 215, 12
+    CONTROL "Разрешить HTTP без шифрования", 208, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 94, 215, 12
+    LTEXT "Модель   ·   выберите или введите имя", -1, 17, 111, 214, 10
+    COMBOBOX 202, 17, 124, 153, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Загрузить", 209, 175, 123, 59, 16
+    LTEXT "Язык", -1, 17, 145, 30, 12
+    EDITTEXT 203, 48, 143, 50, 15, ES_AUTOHSCROLL
+    LTEXT "Пусто — автоматически", -1, 103, 146, 130, 12
+    CONTROL "Превью по фрагментам во время речи", 206, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 171, 216, 12
+
+    GROUPBOX "2    Корректировка текста · LLM", -1, 249, 6, 235, 190
+    LTEXT "Сервер или полный URL chat/completions", -1, 258, 20, 219, 11
+    EDITTEXT 301, 258, 33, 217, 15, ES_AUTOHSCROLL
+    LTEXT "Ключ API   ·   без префикса Bearer", -1, 258, 52, 214, 10
+    EDITTEXT 304, 258, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
+    CONTROL "Удалить сохранённый ключ LLM", 305, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 81, 215, 12
+    CONTROL "Разрешить HTTP без шифрования", 308, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 94, 215, 12
+    LTEXT "Модель   ·   выберите или введите имя", -1, 258, 111, 214, 10
+    COMBOBOX 302, 258, 124, 153, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Загрузить", 309, 416, 123, 59, 16
+    CONTROL "Исправлять текст с помощью LLM", 306, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 146, 215, 12
+    LTEXT "В модель уходит только текст. При ошибке используется исходная расшифровка.", -1, 258, 165, 214, 24
+
+    CONTROL "Вставлять в исходное поле, иначе копировать", 207, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 204, 229, 12
+    CONTROL "Запускать при входе в Windows", 401, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 204, 215, 12
+    CONTROL "Скрытый режим   ·   только значок в трее", 402, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 221, 229, 12
+    LTEXT "Скрытый режим отключает всплывающее превью.", -1, 258, 222, 222, 20
+    LTEXT "Ctrl + Alt + Space — начать / завершить диктовку.   Esc — отменить.", 410, 13, 251, 463, 17
+    DEFPUSHBUTTON "Сохранить", IDOK, 323, 277, 76, 19
+    PUSHBUTTON "Отмена", IDCANCEL, 405, 277, 76, 19
+END
+
+102 DIALOGEX 0, 0, 435, 292
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_POPUP
+CAPTION "OpenWhispr Lite    /    Расшифровка файла"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Открываю файл…", 501, 12, 12, 410, 15, SS_PATHELLIPSIS | SS_NOPREFIX
+    CONTROL "", 502, "msctls_progress32", WS_BORDER, 12, 30, 410, 8
+    LTEXT "Подготовка аудио", 503, 12, 45, 410, 16, SS_NOPREFIX
+    EDITTEXT 504, 12, 63, 410, 163, ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL
+    LTEXT "", 505, 12, 235, 410, 14, SS_PATHELLIPSIS | SS_NOPREFIX
+    LTEXT "", 506, 12, 250, 410, 14, SS_PATHELLIPSIS | SS_NOPREFIX
+    PUSHBUTTON "Открыть текст", 507, 224, 267, 100, 18, WS_DISABLED
+    DEFPUSHBUTTON "Отменить", IDCANCEL, 331, 267, 91, 18
+END

@@ -1,0 +1,283 @@
+namespace dictate
+
+// Only these calls cross into Win32. C owns window, device and worker handles.
+// Slices are borrowed for one call. The HTTP worker copies its request.
+extern service Desktop {
+    fn models(code: i32, names: [u8]) = "ow_models"
+    fn select_file() -> i32 = "ow_select_file"
+    fn read_file(mut buf: [u8]) -> i32 = "ow_read_file"
+    fn save_part(raw: i32, data: [u8]) -> i32 = "ow_save_part"
+    fn advance() = "ow_advance"
+    fn end_file(success: i32, message: [u8]) = "ow_end_file"
+    fn retry(message: [u8]) -> i32 = "ow_retry"
+    fn open() -> i32 = "ow_open"
+    fn close() = "ow_close"
+    fn next(phase: i32) -> i32 = "ow_next"
+    fn settings() -> i32 = "ow_settings"
+    fn option(which: i32, mut dest: [u8]) -> u64 = "ow_option"
+    fn preview() -> i32 = "ow_preview"
+    fn status(mode: i32, text: [u8]) = "ow_status"
+    fn start() -> i32 = "ow_start"
+    fn capture(stop: i32, mut dest: [u8]) -> i32 = "ow_capture"
+    fn abort() = "ow_abort"
+    fn submit(slot: i32, boundary: [u8], data: [u8]) -> i32 = "ow_submit"
+    fn receive(slot: i32, mut dest: [u8], mut size: u64) -> i32 = "ow_receive"
+    fn deliver(text: [u8], copy: i32) -> i32 = "ow_deliver"
+}
+
+fn option(which: i32) -> str needs { Desktop } {
+    let buf = [0u8; 1024]
+    let n = Desktop.option(which, mut buf)
+    std.text.from_utf8_slice(buf[..n]) ?? ""
+}
+
+fn begin() -> Session needs { Desktop } {
+    let model = option(0)
+    let lang = option(1)
+    if model == "" || !safe_field(model) || !safe_field(lang) {
+        Desktop.status(3, "Проверьте модель и язык в настройках")
+        return Session {}
+    }
+    if Desktop.start() == 0 {
+        Desktop.status(3, "Микрофон недоступен. Проверьте разрешение на запись")
+        return Session {}
+    }
+    Desktop.status(1, "Говорите…   Ctrl + Alt + Space — готово")
+    Session { phase: .Recording, model, lang, editor: option(2), preview: Desktop.preview() != 0 }
+}
+
+fn send(s: Session, from: u64, preview: bool) -> bool needs { Desktop } {
+    let body = multipart(s.pcm.view_range(from, s.pcm.len()), s.model, s.lang, preview)
+    Desktop.submit(if preview { 0 } else { 1 }, BOUNDARY, body) != 0
+}
+
+fn pump(mut s: Session, stop: bool) needs { Desktop } {
+    let buf = [0u8; 65536]
+    let count = Desktop.capture(if stop { 1 } else { 0 }, mut buf)
+    if count < 0 {
+        Desktop.abort()
+        Desktop.status(3, "Потеряно соединение с микрофоном")
+        s = Session {}
+        return
+    }
+    let full = s.add(buf[..count.to_u64()])
+    if full || stop {
+        // Close the microphone and invalidate all preview work first.
+        Desktop.abort()
+        if s.pcm.len() == 0 {
+            Desktop.status(3, "Слишком короткая запись")
+            s = Session {}
+            return
+        }
+        let queued = send(s, 0, false)
+        s = Session { editor: s.editor.clone() }
+        if queued {
+            s.phase = .Waiting
+            Desktop.status(2, if full { "Достигнут лимит 5 минут. Распознаю…" } else { "ASR · распознаю полную запись…" })
+        } else {
+            Desktop.status(3, "Не удалось отправить запись. Проверьте настройки")
+        }
+        return
+    }
+    if s.preview_start() is .Some(from) {
+        if !send(s, from, true) { s.pending = false } else { s.batch = s.batch + 1 }
+    }
+}
+
+struct History { last: str = "", raw: str = "" }
+
+fn finish_file(mut s: Session, ok: bool, message: str) needs { Desktop } {
+    Desktop.end_file(if ok { 1 } else { 0 }, message)
+    s = Session {}
+}
+
+fn start_file() -> Session needs { Desktop } {
+    let model = option(0)
+    let lang = option(1)
+    if model == "" || !safe_field(model) || !safe_field(lang) {
+        Desktop.status(3, "Проверьте параметры распознавания")
+        return Session {}
+    }
+    if Desktop.select_file() == 0 { return Session {} }
+    Session { phase: .Reading, file: true, model, lang, editor: option(2) }
+}
+
+fn next_batch(mut s: Session) needs { Desktop } {
+    let cap = 60 * BYTES_PER_SEC
+    let chunk = std.bytes.Bytes.zeroed(cap)
+    let count = Desktop.read_file(mut chunk.slice_mut(0, cap))
+    if count < 0 {
+        finish_file(mut s, false, "Ошибка чтения. Проверьте формат и кодек файла.")
+    } else if count == 0 {
+        if s.batch == 0 {
+            finish_file(mut s, false, "В файле нет звука.")
+        } else {
+            finish_file(mut s, true, "Готово · фрагментов ${s.batch} · с ошибкой LLM ${s.fallback}")
+        }
+    } else {
+        chunk.resize(count.to_u64(), 0)
+        s.pcm = chunk
+        s.batch = s.batch + 1
+        Desktop.status(2, "Фрагмент ${s.batch} · ASR · распознавание")
+        if send(s, 0, false) { s.phase = .Waiting }
+        else { finish_file(mut s, false, "Не удалось отправить аудио.") }
+    }
+}
+
+fn commit_text(mut s: Session, mut history: History, text: str, warning: str) needs { Desktop } {
+    if s.file {
+        if warning != "" {
+            s.fallback = s.fallback + 1
+            Desktop.status(3, warning)
+        }
+        if Desktop.save_part(0, text) == 0 {
+            finish_file(mut s, false, "Ошибка записи результата. Проверьте место на диске.")
+            return
+        }
+        s.raw = ""
+        s.phase = .Reading
+        Desktop.advance()
+        return
+    }
+    history.raw = s.raw.clone()
+    history.last = text.clone()
+    s = Session {}
+    let sent = Desktop.deliver(history.last, 0)
+    if sent == 0 {
+        Desktop.status(3, "Ввод не выполнен. Скопируйте текст через трей")
+    } else if warning != "" {
+        Desktop.status(3, warning)
+    } else if sent == 2 {
+        Desktop.status(4, "Текст скопирован")
+    } else {
+        Desktop.status(4, "Готово")
+    }
+}
+
+fn failure(stage: str, code: i32) -> str {
+    if code == 200 { return "$stage · нет пригодного текста" }
+    if code > 0 { return "$stage · HTTP $code" }
+    "$stage · ошибка сети или тайм-аут"
+}
+
+fn handle_reply(mut s: Session, mut history: History, slot: i32) needs { Desktop } {
+    let data = std.bytes.Bytes.zeroed(262144)
+    let size = 0u64
+    let code = Desktop.receive(slot, mut data.slice_mut(0, 262144), mut size)
+    let payload = data.view_range(0, size)
+    if slot == 2 {
+        let models = if code == 200 { model_list(payload) } else { "" }
+        Desktop.models(code, models)
+        return
+    }
+    if slot == 0 {
+        let result = if code == 200 { parse_text(payload) } else { "" }
+        s.preview_done(code, result)
+        if s.phase == .Recording && result != "" { Desktop.status(1, "ASR ${s.batch} · ${s.shown}") }
+        return
+    }
+    if s.phase == .Correcting {
+        let edited = if code == 200 { edited_text(payload) } else { "" }
+        if edited != "" {
+            commit_text(mut s, mut history, edited, "")
+        } else {
+            let original = s.raw.clone()
+            let detail = failure("LLM", code)
+            commit_text(mut s, mut history, original, "$detail · оставлен текст ASR")
+        }
+        return
+    }
+    if s.phase != .Waiting { return }
+    // Only a valid empty text in a file can count as a silent segment.
+    let result = ""
+    let silence = false
+    if code == 200 {
+        let parsed = try std.json.decode_bytes<Transcript>(payload)
+        if parsed is .Ok(asr) {
+            if !asr.text.contains("\u{0}") {
+                result = asr.text.trim()
+                silence = s.file && result == ""
+            }
+        }
+    }
+    if result == "" && !silence {
+        let msg = failure("ASR", code)
+        if s.file {
+            if Desktop.retry(msg) != 0 && send(s, 0, false) { return }
+            finish_file(mut s, false, "$msg · остановлено на фрагменте ${s.batch}")
+        } else {
+            Desktop.status(3, msg)
+            s = Session {}
+        }
+        return
+    }
+    s.pcm = std.bytes.Bytes.new()
+    s.raw = result.clone()
+    if s.file && Desktop.save_part(1, result) == 0 {
+        finish_file(mut s, false, "Не удалось записать исходную расшифровку.")
+        return
+    }
+    if s.editor != "" && result != "" {
+        let title = if s.file { "Фрагмент ${s.batch} · LLM · корректировка" } else { "LLM · корректирую текст…" }
+        Desktop.status(2, title)
+        if Desktop.submit(1, "", edit_request(s.editor, result)) != 0 {
+            s.phase = .Correcting
+            return
+        }
+        commit_text(mut s, mut history, result, "LLM недоступна · оставлен текст ASR")
+    } else {
+        commit_text(mut s, mut history, result, "")
+    }
+}
+
+fn run() needs { Desktop } {
+    if Desktop.open() == 0 { return }
+    defer Desktop.close()
+    let s = Session {}
+    let history = History {}
+    while true {
+        let state = match s.phase { .Idle => 0, .Recording => 1, .Reading => 3, _ => 2 }
+        let event = Desktop.next(state)
+        if event == 0 {
+            if s.file { Desktop.end_file(0, "Работа остановлена") }
+            break
+        }
+        if event == 1 {
+            match s.phase {
+                .Idle => { s = begin() }
+                .Recording => { pump(mut s, true) }
+                _ => {}
+            }
+        } else if event == 2 && s.phase == .Recording {
+            pump(mut s, false)
+        } else if event == 3 && s.phase != .Idle {
+            Desktop.abort()
+            if s.file { finish_file(mut s, false, "Отменено. Готовые фрагменты сохранены.") }
+            else {
+                s = Session {}
+                Desktop.status(4, "Отменено")
+            }
+        } else if (event == 4 || event == 11) && s.phase == .Idle {
+            let saved = if event == 4 { history.last.clone() } else { history.raw.clone() }
+            if saved != "" && Desktop.deliver(saved, 1) == 2 {
+                Desktop.status(4, "Текст скопирован")
+            } else {
+                Desktop.status(3, "Нет текста или буфер обмена занят")
+            }
+        } else if event == 5 && s.phase == .Idle {
+            let _ok = Desktop.settings()
+        } else if event == 6 || event == 7 {
+            handle_reply(mut s, mut history, event - 6)
+        } else if event == 9 && s.phase == .Idle {
+            s = start_file()
+        } else if event == 10 && s.phase == .Reading {
+            next_batch(mut s)
+        } else if event == 12 {
+            handle_reply(mut s, mut history, 2)
+        }
+    }
+}
+
+pub fn main() {
+    provide { Desktop } { run() }
+}

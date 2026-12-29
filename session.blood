@@ -1,0 +1,46 @@
+namespace dictate
+
+@derive(Copy, Eq)
+enum Phase { Idle, Recording, Waiting, Reading, Correcting }
+
+struct Session {
+    phase: Phase = .Idle
+    file: bool = false
+    batch: u64 = 0
+    fallback: u64 = 0
+    raw: str = ""
+    editor: str = ""
+    pcm: std.bytes.Bytes = std.bytes.Bytes.new()
+    sent: u64 = 0
+    pending: bool = false
+    preview: bool = false
+    shown: str = ""
+    model: str = ""
+    lang: str = ""
+}
+
+fn Session.add(mut s: Session, part: [u8]) -> bool {
+    if s.phase != .Recording { return false }
+    let left = MAX_BYTES - s.pcm.len()
+    let count = std.num.min(part.len(), left)
+    s.pcm.push_bytes(part[..count])
+    s.pcm.len() == MAX_BYTES
+}
+
+fn Session.preview_start(mut s: Session) -> Option<u64> {
+    let size = s.pcm.len()
+    if s.phase != .Recording || !s.preview || s.pending || size - s.sent < PREVIEW_PERIOD {
+        return .None
+    }
+    let from = if size - s.sent > PREVIEW_LIMIT { size - PREVIEW_LIMIT } else { s.sent }
+    s.sent = size
+    s.pending = true
+    .Some(from)
+}
+
+fn Session.preview_done(mut s: Session, code: i32, text: str) {
+    if s.phase != .Recording || !s.pending { return }
+    s.pending = false
+    if code == 401 || code == 403 || code == 429 { s.preview = false }
+    if code == 200 && text != "" { s.shown = append_preview(s.shown, text) }
+}

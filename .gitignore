@@ -1,0 +1,14 @@
+.blood/
+out/
+*.exe
+*.obj
+*.o
+*.pdb
+dist/
+.env
+.env.*
+*.pem
+*.pfx
+*.p12
+*.key
+__pycache__/
