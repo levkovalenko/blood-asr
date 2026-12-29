@@ -8,6 +8,10 @@ static char frames[16][1600];
 static unsigned first;
 static ULONGLONG last_frame;
 static HWND target_window, target_focus;
+static DWORD recorded;
+static int level;
+DWORD audio_ms(void) { return recorded / 32; }
+int audio_level(void) { return level; }
 
 static HWND focused(HWND window) {
     GUITHREADINFO info = {0};
@@ -26,10 +30,22 @@ void stop_capture(void) {
     SecureZeroMemory(frames, sizeof frames);
 }
 
-int ow_start(void) {
-    if (mic || final_busy()) return 0;
+void select_target(void) {
     target_window = GetForegroundWindow();
     target_focus = focused(target_window);
+    if (!target_window || !target_focus) return;
+    DWORD pid=0;
+    GetWindowThreadProcessId(target_window,&pid);
+    if (pid==GetCurrentProcessId()) target_focus=NULL;
+    WCHAR cls[80];
+    if (target_focus && GetClassName(target_focus,cls,COUNT(cls)) && !_wcsicmp(cls,L"Edit") &&
+        (GetWindowLongPtr(target_focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY))) target_focus=NULL;
+}
+
+int ow_start(void) {
+    if (mic || final_busy()) return 0;
+    recorded=0; level=0;
+    select_target();
     WAVEFORMATEX fmt = {WAVE_FORMAT_PCM, 1, 16000, 32000, 2, 16, 0};
     if (waveInOpen(&mic, WAVE_MAPPER, &fmt, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
         mic = NULL;
@@ -66,7 +82,16 @@ int ow_capture(int stop, uint8_t *out, size_t cap) {
             if (waveInAddBuffer(mic, h, sizeof *h)) return -1;
         }
     }
-    if (bytes) last_frame = GetTickCount64();
+    if (bytes) {
+        last_frame = GetTickCount64();
+        recorded += (DWORD)bytes;
+        int peak=0;
+        for (size_t i=0; i+1<bytes; i+=2) {
+            int sample=abs((int)(int16_t)(out[i] | (out[i+1]<<8)));
+            peak=max(peak,sample);
+        }
+        level=max(level*3/4,min(100,peak/100));
+    }
     if (stop) stop_capture();
     else if (GetTickCount64() - last_frame > 4000) return -1;
     return (int)bytes;

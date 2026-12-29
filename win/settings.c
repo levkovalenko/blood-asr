@@ -103,6 +103,7 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
         GetDlgItemText(dlg, 203, s->language, COUNT(s->language));
         if (IsDlgButtonChecked(dlg, 207)) s->options |= INSERT_TEXT;
         if (IsDlgButtonChecked(dlg, 402)) s->options |= QUIET_MODE;
+        if (!IsDlgButtonChecked(dlg,403)) s->options |= NO_HISTORY;
     } else if (!lookup && !s->enabled && !*s->url && !*s->key) {
         SecureZeroMemory(s, sizeof *s);
         return TRUE;
@@ -217,7 +218,10 @@ void ow_models(int code, const char *names, size_t len) {
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg == WM_INITDIALOG) {
-        set_dialog_icons(dlg);
+        style_dialog(dlg);
+        SetDlgItemText(dlg,405,shortcut_label);
+        CheckDlgButton(dlg,403,!(config.options & NO_HISTORY));
+        EnableWindow(GetDlgItem(dlg,206),!(config.options & QUIET_MODE));
         populate(dlg, 200, &config);
         populate(dlg, 300, &editor);
         SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);
@@ -227,8 +231,17 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         CheckDlgButton(dlg, 401, startup_enabled());
         return TRUE;
     }
+    if (msg == WM_CTLCOLORDLG || msg == WM_CTLCOLORSTATIC) {
+        SetBkColor((HDC)w,RGB(255,255,255));
+        int id = GetDlgCtrlID((HWND)l);
+        SetTextColor((HDC)w,id==601 || id==602 ? RGB(195,32,68) : RGB(50,45,57));
+        return (INT_PTR)GetStockObject(WHITE_BRUSH);
+    }
+    if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK); return TRUE; }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
+        if (id==405) choose_key(dlg);
+        if (id==402) EnableWindow(GetDlgItem(dlg,206),!IsDlgButtonChecked(dlg,402));
         if ((id == 201 || id == 301) && HIWORD(w) == EN_CHANGE)
             CheckDlgButton(dlg, id+7, BST_UNCHECKED);
         if (loading && ((HIWORD(w) == EN_CHANGE && (id == loading+1 || id == loading+4)) ||
@@ -240,7 +253,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if (id == IDCANCEL || (id == IDOK && save(dlg))) DestroyWindow(dlg);
     }
     if (msg == WM_CLOSE) { DestroyWindow(dlg); return TRUE; }
-    if (msg == WM_DESTROY) { stop_lookup(dlg); settings_dialog = NULL; }
+    if (msg == WM_DESTROY) { stop_lookup(dlg); settings_dialog = NULL; home_update(); }
     return FALSE;
 }
 

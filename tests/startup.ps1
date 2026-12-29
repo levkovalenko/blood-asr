@@ -22,16 +22,16 @@ public static class StartupUI {
 }
 '@
 Write-Host "Shell taskbar: $([StartupUI]::FindWindow('Shell_TrayWnd',$null))"
-function Wait-SettingsWindow($proc) {
+function Wait-HomeWindow($proc) {
     for ($i=0; $i -lt 100; $i++) {
         Start-Sleep -Milliseconds 100
         $proc.Refresh()
-        if ($proc.HasExited) { throw ('Startup exited before settings. Exit code 0x{0:X8}' -f $proc.ExitCode) }
+        if ($proc.HasExited) { throw ('Startup exited before home. Exit code 0x{0:X8}' -f $proc.ExitCode) }
         $window = $proc.MainWindowHandle
         if (!$window -or ![StartupUI]::IsWindowVisible($window)) { continue }
         Write-Host "Window title: $($proc.MainWindowTitle) $([StartupUI]::Message($window))"
-        if ([StartupUI]::GetDlgItem($window,201) -and [StartupUI]::GetDlgItem($window,301)) {
-            Write-Host 'PASS: visible ASR and LLM settings'
+        if ([StartupUI]::GetDlgItem($window,610) -and [StartupUI]::GetDlgItem($window,614)) {
+            Write-Host 'PASS: visible dashboard, dictation and history'
             return $window
         }
         throw "Unexpected startup dialog"
@@ -40,9 +40,9 @@ function Wait-SettingsWindow($proc) {
 }
 $proc = Start-Process -FilePath $exe -PassThru
 try {
-    $window = Wait-SettingsWindow $proc
+    $window = Wait-HomeWindow $proc
     $log = Join-Path $env:LOCALAPPDATA 'BloodASR\startup.log'
-    if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch 'settings-visible  win32=0$') {
+    if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch 'home-visible  win32=0$') {
         throw 'Missing startup result'
     }
     if (![StartupUI]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Close failed' }
@@ -53,7 +53,7 @@ try {
     $again = Start-Process -FilePath $exe -PassThru
     try {
         if (!$again.WaitForExit(5000) -or $again.ExitCode) { throw 'Second launch failed' }
-        Wait-SettingsWindow $proc | Out-Null
+        Wait-HomeWindow $proc | Out-Null
         Write-Host 'PASS: second launch reopened the original window from the tray'
     } finally {
         if (!$again.HasExited) { $again.Kill() }

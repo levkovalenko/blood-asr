@@ -6,7 +6,6 @@
 #include <stdio.h>
 
 #define TRAY_EVENT (WM_APP + 20)
-#define ACTION (WM_APP + 21)
 #define HIDE 41
 #define POLL 42
 #define WINDOW_CLASS L"OWLiteWindow"
@@ -115,6 +114,7 @@ static void show_memory(HMENU menu) {
 static void menu(void) {
     HMENU m = CreatePopupMenu();
     if (!m) return;
+    AppendMenu(m, MF_STRING, OPEN_HOME, L"Расшифровки");
     show_memory(m);
     if (phase) AppendMenu(m, MF_STRING, 3, file_active() ? L"Прервать расшифровку" : L"Отменить диктовку");
     else {
@@ -135,6 +135,76 @@ static void menu(void) {
     PostMessage(window, WM_NULL, 0, 0);
 }
 
+static HFONT subfont;
+static WCHAR words_live[500];
+static int levels[15];
+static BOOL has_preview;
+static int ticks;
+static BOOL recorded_text;
+
+static void keep_tail(const WCHAR *s) {
+    size_t n=wcslen(s);
+    if (n>450) s+=n-450;
+    if (IS_LOW_SURROGATE(*s)) s++;
+    wcscpy(words_live,s);
+    for (WCHAR *p=words_live; *p; p++) if (*p<32) *p=L' ';
+}
+
+static void paint_overlay(HWND h) {
+    PAINTSTRUCT ps;
+    HDC dc=BeginPaint(h,&ps);
+    RECT r; GetClientRect(h,&r);
+    HDC mem=CreateCompatibleDC(dc);
+    HBITMAP image=CreateCompatibleBitmap(dc,r.right,r.bottom);
+    HGDIOBJ old=SelectObject(mem,image);
+    draw_box(mem,r,RGB(34,28,40),0);
+    COLORREF accent=tone==1?RGB(255,87,117):tone==3?RGB(255,174,117):tone==2?RGB(214,191,255):RGB(101,221,177);
+    WCHAR top[360];
+    if (tone==1) {
+        DWORD t=audio_ms()/1000;
+        swprintf(top,COUNT(top),L"Запись   %02lu:%02lu      ·      %ls",t/60,t%60,caption);
+    } else swprintf(top,COUNT(top),L"%.320ls",caption);
+    for (int i=0;i<15;i++) {
+        int amp=tone==1 ? min(13,2+levels[i]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
+        amp=max(2,amp);
+        int x=20+i*5;
+        draw_box(mem,(RECT){x,27-amp,x+3,27+amp},accent,2);
+    }
+    draw_label(mem,subfont,top,(RECT){108,8,r.right-16,45},accent,DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER);
+    RECT body={20,48,r.right-20,r.bottom-12};
+    const WCHAR *s=words_live;
+    SelectObject(mem,font);
+    RECT test;
+    do {
+        test=body;
+        DrawText(mem,s,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+        if (test.bottom<=body.bottom && test.right<=body.right) break;
+        if (!*s) break;
+        s++;
+        if (IS_LOW_SURROGATE(*s)) s++;
+    } while (*s);
+    draw_label(mem,font,s,body,RGB(255,252,254),DT_WORDBREAK|DT_END_ELLIPSIS);
+    BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);
+    SelectObject(mem,old);
+    DeleteObject(image); DeleteDC(mem);
+    EndPaint(h,&ps);
+}
+
+void update_tooltip(void) {
+    swprintf(icon.szTip,COUNT(icon.szTip),L"BloodASR    ·    %.96ls",shortcut_label);
+    Shell_NotifyIcon(NIM_MODIFY,&icon);
+}
+void send_command(int id) { PostMessage(window,ACTION,id,0); }
+
+static void tick_overlay(void) {
+    if (tone==1) {
+        memmove(levels,levels+1,sizeof levels-sizeof levels[0]);
+        levels[14]=audio_level();
+    }
+    ticks=(ticks+1)%120;
+    InvalidateRect(window,NULL,FALSE);
+}
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (taskbar_restart && msg == taskbar_restart) {
         Shell_NotifyIcon(NIM_ADD, &icon);
@@ -144,32 +214,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case TRAY_EVENT:
         if (modal) return 0;
         if (l == WM_RBUTTONUP) menu();
-        if (l == WM_LBUTTONUP && !phase) PostMessage(h, ACTION, 5, 0);
+        if (l == WM_LBUTTONUP) send_command(OPEN_HOME);
         return 0;
     case WM_TIMER:
-        if (w == HIDE) { KillTimer(h, HIDE); ShowWindow(h, SW_HIDE); }
+        if (w == HIDE) { KillTimer(h,HIDE); ShowWindow(h,SW_HIDE); update_tooltip(); }
+        if (w == 43) tick_overlay();
         return 0;
     case WM_CLOSE: PostQuitMessage(0); return 0;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_NCHITTEST: return HTTRANSPARENT;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(h, &ps);
-        RECT r;
-        GetClientRect(h, &r);
-        SetDCBrushColor(dc, RGB(23,28,40));
-        FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH));
-        RECT accent = {0, 0, 6, r.bottom};
-        SetDCBrushColor(dc, tone == 3 ? RGB(255,123,107) : tone == 1 ? RGB(80,224,182) : RGB(133,180,255));
-        FillRect(dc, &accent, (HBRUSH)GetStockObject(DC_BRUSH));
-        SelectObject(dc, font);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(246,248,255));
-        InflateRect(&r, -18, 0);
-        DrawText(dc, caption, -1, &r, DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        EndPaint(h, &ps);
-        return 0;
-    }
+    case WM_PAINT: paint_overlay(h); return 0;
     }
     return DefWindowProc(h, msg, w, l);
 }
@@ -185,49 +239,55 @@ WCHAR *wide(const char *text, size_t len, int *n) {
     return out;
 }
 
-void ow_status(int mode, const char *text, size_t len) {
-    if (file_active()) { file_status(text, len); return; }
-    int n = 0;
-    WCHAR *msg = wide(text, len, &n);
+void ow_status(int mode,const char *text,size_t len) {
+    if (file_active()) { file_status(text,len); return; }
+    int n=0;
+    WCHAR *msg=wide(text,len,&n);
     if (!msg) return;
-    tone = mode;
-    KillTimer(window, HIDE);
-    icon.hIcon = mode == 1 && live ? live : standby;
-    if (config.options & QUIET_MODE) {
-        ShowWindow(window, SW_HIDE);
-        wcsncpy(icon.szTip, msg, COUNT(icon.szTip)-1);
-        icon.szTip[COUNT(icon.szTip)-1] = 0;
-        Shell_NotifyIcon(NIM_MODIFY, &icon);
-        free(msg);
-        return;
+    if (mode==6) { keep_tail(msg); has_preview=TRUE; free(msg); return; }
+    if (mode==1) {
+        has_preview=FALSE;
+        recorded_text=FALSE;
+        ZeroMemory(levels,sizeof levels);
+        swprintf(caption,COUNT(caption),L"%.95ls  —  завершить",shortcut_label);
+        wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
+    } else if (mode==5) {
+        keep_tail(msg);
+        has_preview=TRUE;
+        swprintf(caption,COUNT(caption),L"Черновик ASR    ·    %.95ls  —  завершить",shortcut_label);
+        mode=1;
+    } else if (mode==7) {
+        swprintf(caption,COUNT(caption),L"%.180ls",msg);
+        if (!has_preview) wcscpy(words_live,L"Запись продолжается. Распознаю её целиком после остановки.");
+        mode=1;
+    } else {
+        swprintf(caption,COUNT(caption),L"%.230ls",msg);
+        if (mode==2 && !has_preview) wcscpy(words_live,L"Жду ответ сервера. Текст появится автоматически.");
+        if (mode>=3 && !recorded_text) {
+            keep_tail(msg);
+            wcscpy(caption,mode==3?L"BloodASR    ·    Внимание":L"BloodASR");
+        }
+        if (mode>=3) recorded_text=FALSE;
     }
-    MONITORINFO mon = {0};
-    mon.cbSize = sizeof mon;
-    GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &mon);
-    RECT work = mon.rcWork;
-    int width = min(680, work.right-work.left-20), height = 60;
-    // Keep the most recent text visible as new segments arrive.
-    HDC dc = GetDC(window);
-    HGDIOBJ prev = SelectObject(dc, font);
-    int start = n > 480 ? n-480 : 0;
-    SIZE bounds = {0};
-    while (start < n) {
-        if (IS_LOW_SURROGATE(msg[start])) { ++start; continue; }
-        GetTextExtentPoint32(dc, msg+start, n-start, &bounds);
-        if (bounds.cx <= width - 58) break;
-        ++start;
-    }
-    SelectObject(dc, prev);
-    ReleaseDC(window, dc);
-    swprintf(caption, COUNT(caption), L"%ls%ls", start ? L"…" : L"", msg+start);
     free(msg);
-    SetWindowPos(window, HWND_TOPMOST, (work.left+work.right-width)/2, work.bottom-height-36,
-                 width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(window, NULL, FALSE);
-    if (mode >= 3) SetTimer(window, HIDE, mode == 3 ? 4500 : 1250, NULL);
-    wcscpy(icon.szTip, mode == 1 ? L"Идёт запись   ·   Esc — отменить" :
-                       mode == 2 ? L"Распознаю…" : TITLE L"   ·   Ctrl + Alt + Space");
-    Shell_NotifyIcon(NIM_MODIFY, &icon);
+    tone=mode;
+    KillTimer(window,HIDE); KillTimer(window,43);
+    icon.hIcon=mode==1 && live ? live:standby;
+    home_activity(mode,caption,words_live);
+    swprintf(icon.szTip,COUNT(icon.szTip),L"%.120ls",mode==1?L"Запись · диктовка":mode==2?caption:shortcut_label);
+    Shell_NotifyIcon(NIM_MODIFY,&icon);
+    if (config.options&QUIET_MODE) { ShowWindow(window,SW_HIDE); return; }
+    MONITORINFO mon={0};
+    mon.cbSize=sizeof mon;
+    GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
+    RECT work=mon.rcWork;
+    int width=min(660,work.right-work.left-20),height=138;
+    SetWindowPos(window,HWND_TOPMOST,(work.left+work.right-width)/2,work.bottom-height-28,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    HRGN shape=CreateRoundRectRgn(0,0,width+1,height+1,36,36);
+    if (shape && !SetWindowRgn(window,shape,TRUE)) DeleteObject(shape);
+    tick_overlay();
+    if (mode<=2) SetTimer(window,43,95,NULL);
+    else SetTimer(window,HIDE,mode==3?5200:3000,NULL);
 }
 
 int ow_settings(void) {
@@ -259,14 +319,14 @@ int ow_open(void) {
             DWORD pid = 0;
             GetWindowThreadProcessId(existing, &pid);
             if (pid) AllowSetForegroundWindow(pid);
-            if (PostMessage(existing, ACTION, 5, 0)) return 0;
+            if (PostMessage(existing, ACTION, OPEN_HOME, 0)) return 0;
         }
         MessageBox(NULL, L"Уже запущена другая версия. Завершите её через меню в трее и повторите запуск.",
                    TITLE, MB_ICONINFORMATION | MB_SETFOREGROUND);
         return 0;
     }
     startup_status("initializing", 0);
-    INITCOMMONCONTROLSEX init = {sizeof init, ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS};
+    INITCOMMONCONTROLSEX init = {sizeof init, ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS | ICC_HOTKEY_CLASS};
     InitCommonControlsEx(&init);
     WNDCLASS wc = {0};
     wc.hInstance = GetModuleHandle(NULL);
@@ -286,12 +346,10 @@ int ow_open(void) {
         startup_error(L"Не удалось создать окно приложения.", "create-window", GetLastError());
         return 0;
     }
-    if (!RegisterHotKey(window, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE)) {
-        startup_error(L"Не удалось занять Ctrl + Alt + Space. Освободите сочетание и повторите запуск.",
-                      "hotkey", GetLastError());
-        return 0;
-    }
-    font = CreateFont(-19,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    init_shortcut(window);
+    font=make_font(19,FW_NORMAL);
+    subfont=make_font(15,FW_SEMIBOLD);
+    history_init();
     startup_status("loading-settings", 0);
     BOOL configured = load_settings();
     icon.cbSize = sizeof icon;
@@ -304,16 +362,20 @@ int ow_open(void) {
     if (!standby) standby = app_icon;
     live = recording_icon();
     icon.hIcon = standby;
-    wcscpy(icon.szTip, TITLE L"   ·   Ctrl + Alt + Space");
+    swprintf(icon.szTip, COUNT(icon.szTip), L"BloodASR   ·   %.96ls",shortcut_label);
     startup_status("adding-tray-icon", 0);
     if (!Shell_NotifyIcon(NIM_ADD, &icon)) {
         startup_error(L"Не удалось добавить значок в трей.", "tray-error", GetLastError());
         return 0;
     }
-    if (!background || !configured) {
-        startup_status("opening-settings", 0);
-        if (!ow_settings()) return 0;
-        startup_status("settings-visible", 0);
+    if (!background || !configured || !is_shortcut(1)) {
+        startup_status("opening-home",0);
+        if (!show_home()) {
+            startup_error(L"Не удалось открыть историю.", "home-error",GetLastError());
+            return 0;
+        }
+        startup_status("home-visible",0);
+        if (!is_shortcut(1)) MessageBox(NULL,L"Клавиши диктовки заняты. Нажмите «Выбрать клавиши» вверху окна.",TITLE,MB_ICONINFORMATION);
     } else {
         startup_status("background", 0);
     }
@@ -336,20 +398,30 @@ int ow_next(int next_phase) {
         if (settings_dialog && msg.hwnd == settings_dialog && msg.message == WM_TIMER &&
             msg.wParam == 15 && response_ready(2)) return 12;
         if (settings_dialog && IsDialogMessage(settings_dialog, &msg)) continue;
-        if (file_message(&msg)) continue;
+        if (file_message(&msg) || home_message(&msg)) continue;
         if (msg.hwnd == window) {
-            if (msg.message == WM_HOTKEY && msg.wParam == 1) {
+            if ((msg.message == WM_HOTKEY && is_shortcut(msg.wParam)) ||
+                (msg.message == ACTION && msg.wParam == 1)) {
                 if (!phase && (settings_dialog || !*config.url)) { ow_settings(); continue; }
                 if (!phase && final_busy()) {
                     const char wait[] = "Завершается предыдущий запрос. Повторите через несколько секунд";
                     ow_status(3, wait, sizeof wait - 1);
                     continue;
                 }
+                if (phase==1) select_target();
                 return 1;
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
                 if (msg.wParam == 8) return 0;
+                if (msg.wParam == OPEN_HOME) {
+                    if (settings_dialog) ow_settings(); else show_home();
+                    continue;
+                }
+                if (msg.wParam == 14) {
+                    if (!phase) choose_key(GetForegroundWindow());
+                    continue;
+                }
                 if (msg.wParam == 9) {
                     if (settings_dialog || !*config.url) { ow_settings(); continue; }
                     if (final_busy()) {
@@ -372,7 +444,7 @@ int ow_next(int next_phase) {
     return 0;
 }
 
-static int copy_text(const WCHAR *text, int len) {
+int copy_text(const WCHAR *text, int len) {
     size_t bytes = (size_t)(len+1)*sizeof(WCHAR);
     HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
     if (!data) return 0;
@@ -381,7 +453,12 @@ static int copy_text(const WCHAR *text, int len) {
     memcpy(p, text, bytes);
     GlobalUnlock(data);
     BOOL ok = FALSE;
-    if (OpenClipboard(window)) {
+    BOOL opened=FALSE;
+    for (int i=0;i<8;i++) {
+        if (OpenClipboard(window)) { opened=TRUE; break; }
+        Sleep(12);
+    }
+    if (opened) {
         ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data);
         CloseClipboard();
     }
@@ -389,30 +466,35 @@ static int copy_text(const WCHAR *text, int len) {
     return ok ? 2 : 0;
 }
 
-int ow_deliver(const char *text, size_t len, int copy) {
+static BOOL modifiers_held(void) {
+    return (GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_MENU)|GetAsyncKeyState(VK_SHIFT)|
+            GetAsyncKeyState(VK_LWIN)|GetAsyncKeyState(VK_RWIN)) & 0x8000;
+}
+int ow_deliver(const char *text,size_t len,int copy) {
     int n;
-    WCHAR *value = wide(text, len, &n);
+    WCHAR *value=wide(text,len,&n);
     if (!value) return 0;
-    int result = 0;
-    if (copy || !(config.options & INSERT_TEXT)) result = copy_text(value, n);
-    else if (same_target() && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
-             !(GetAsyncKeyState(VK_MENU) & 0x8000) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
-        // Do not synthesize Enter or Tab from server-controlled text.
-        for (int i=0; i<n; ++i) if (value[i] < 32) value[i] = L' ';
-        INPUT *keys = calloc((size_t)n*2, sizeof(INPUT));
-        if (keys) {
-            for (int i=0; i<n; ++i) {
-                INPUT *k = &keys[i*2];
-                k->type = INPUT_KEYBOARD;
-                k->ki.wScan = value[i];
-                k->ki.dwFlags = KEYEVENTF_UNICODE;
-                k[1] = k[0];
-                k[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+    int result=copy_text(value,n);
+    if (!copy) {
+        DWORD sequence=GetClipboardSequenceNumber();
+        keep_tail(value);
+        recorded_text=TRUE;
+        if (result && (config.options&INSERT_TEXT) && same_target()) {
+            // Wait briefly for the stop shortcut to be released. Never paste over
+            // an unrelated clipboard item or into a newly focused window.
+            for (int i=0;i<25 && modifiers_held();i++) Sleep(10);
+            if (!modifiers_held() && same_target() && sequence==GetClipboardSequenceNumber() &&
+                GetClipboardOwner()==window) {
+                INPUT keys[4]={0};
+                for (int i=0;i<4;i++) {
+                    keys[i].type=INPUT_KEYBOARD;
+                    keys[i].ki.wVk=(i==0 || i==3)?VK_CONTROL:'V';
+                    keys[i].ki.dwFlags=i>=2?KEYEVENTF_KEYUP:0;
+                }
+                if (SendInput(4,keys,sizeof(INPUT))==4) result=1;
             }
-            UINT count = (UINT)n*2;
-            if (same_target() && SendInput(count, keys, sizeof(INPUT)) == count) result = 1;
-            free(keys);
         }
+        history_notice(history_add(value,max(1u,(audio_ms()+500)/1000),FALSE));
     }
     free(value);
     return result;
@@ -425,7 +507,9 @@ void ow_close(void) {
     if (live) DestroyIcon(live);
     if (standby && standby != app_icon) DestroyIcon(standby);
     UnregisterHotKey(window, 2);
-    UnregisterHotKey(window, 1);
+    release_shortcut();
+    home_close();
+    DeleteObject(subfont);
     DestroyWindow(window);
     DeleteObject(font);
     CloseHandle(singleton);

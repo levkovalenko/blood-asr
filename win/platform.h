@@ -45,3 +45,45 @@ BOOL final_busy(void);
 void cancel_requests(void);
 void stop_capture(void);
 BOOL same_target(void);
+#define NO_HISTORY 4u
+#define HISTORY_LIMIT 200
+#define TEXT_LIMIT (4u * 1024u * 1024u)
+#define ACTION (WM_APP + 21)
+#define OPEN_HOME 13
+typedef struct {
+    ULONGLONG id;
+    SYSTEMTIME time;
+    DWORD seconds, words;
+    BOOL file;
+    WCHAR snippet[240];
+} Entry;
+extern Entry entries[HISTORY_LIMIT];
+extern int entry_count;
+void history_init(void);
+BOOL history_add(const WCHAR *text, DWORD seconds, BOOL file);
+WCHAR *history_text(int index);
+BOOL history_remove(int index);
+void history_notice(BOOL saved);
+BOOL show_home(void);
+void home_update(void);
+void home_close(void);
+void home_activity(int mode, const WCHAR *headline, const WCHAR *body);
+void send_command(int id);
+int copy_text(const WCHAR *value, int n);
+extern WCHAR shortcut_label[100];
+WORD current_key(void);
+BOOL bind_key(WORD key, BOOL persist);
+void update_tooltip(void);
+void select_target(void);
+DWORD audio_ms(void);
+int audio_level(void);
+void style_button(DRAWITEMSTRUCT *item, BOOL primary);
+void draw_box(HDC dc, RECT r, COLORREF color, int radius);
+void draw_label(HDC dc, HFONT font, const WCHAR *label, RECT r, COLORREF color, UINT flags);
+HFONT make_font(int height, int weight);
+void style_dialog(HWND dlg);
+BOOL home_message(MSG *msg);
+void choose_key(HWND parent);
+void init_shortcut(HWND window);
+BOOL is_shortcut(WPARAM id);
+void release_shortcut(void);

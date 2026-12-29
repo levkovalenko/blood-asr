@@ -1,11 +1,11 @@
 #pragma code_page(65001)
 #include <windows.h>
-101 DIALOGEX 0, 0, 492, 306
+101 DIALOGEX 0, 0, 492, 329
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "BloodASR    /    Настройки"
 FONT 9, "Segoe UI"
 BEGIN
-    GROUPBOX "1    Распознавание речи · ASR", -1, 8, 6, 235, 190
+    LTEXT "Распознавание речи   /   ASR", 601, 17, 5, 222, 14
     LTEXT "Сервер или полный URL транскрипции", -1, 17, 20, 214, 11
     EDITTEXT 201, 17, 33, 217, 15, ES_AUTOHSCROLL
     LTEXT "Ключ API   ·   без префикса Bearer", -1, 17, 52, 210, 10
@@ -18,9 +18,9 @@ BEGIN
     LTEXT "Язык", -1, 17, 145, 30, 12
     EDITTEXT 203, 48, 143, 50, 15, ES_AUTOHSCROLL
     LTEXT "Пусто — автоматически", -1, 103, 146, 130, 12
-    CONTROL "Превью по фрагментам во время речи", 206, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 171, 216, 12
+    CONTROL "Показывать текст во время записи", 206, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 171, 216, 12
 
-    GROUPBOX "2    Корректировка текста · LLM", -1, 249, 6, 235, 190
+    LTEXT "Редактирование   /   LLM", 602, 258, 5, 221, 14
     LTEXT "Сервер или полный URL chat/completions", -1, 258, 20, 219, 11
     EDITTEXT 301, 258, 33, 217, 15, ES_AUTOHSCROLL
     LTEXT "Ключ API   ·   без префикса Bearer", -1, 258, 52, 214, 10
@@ -33,13 +33,16 @@ BEGIN
     CONTROL "Исправлять текст с помощью LLM", 306, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 146, 215, 12
     LTEXT "В модель уходит только текст. При ошибке используется исходная расшифровка.", -1, 258, 165, 214, 24
 
-    CONTROL "Вставлять в исходное поле, иначе копировать", 207, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 204, 229, 12
+    CONTROL "Копировать и вставлять в поле ввода", 207, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 204, 229, 12
     CONTROL "Запускать при входе в Windows", 401, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 204, 215, 12
-    CONTROL "Скрытый режим   ·   только значок в трее", 402, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 221, 229, 12
-    LTEXT "Скрытый режим отключает всплывающее превью.", -1, 258, 222, 222, 20
-    LTEXT "Ctrl + Alt + Space — начать / завершить диктовку.   Esc — отменить.", 410, 13, 251, 463, 17
-    DEFPUSHBUTTON "Сохранить", IDOK, 323, 277, 76, 19
-    PUSHBUTTON "Отмена", IDCANCEL, 405, 277, 76, 19
+    CONTROL "Скрыть панель и отключить превью", 402, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 221, 229, 12
+    CONTROL "Сохранять историю на этом компьютере", 403, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 221, 222, 12
+    LTEXT "Клавиши диктовки", -1, 13, 250, 85, 15
+    CONTROL "Клавиши", 405, "Button", BS_OWNERDRAW | WS_TABSTOP, 100, 243, 145, 22
+    LTEXT "Итоговый текст всегда остаётся в буфере обмена.", -1, 258, 249, 218, 27
+    LTEXT "История хранит до 200 записей. Аудио не сохраняется.", 410, 13, 282, 270, 34
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 290, 76, 24
+    CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 383, 290, 94, 24
 END
 
 102 DIALOGEX 0, 0, 435, 292
@@ -55,4 +58,27 @@ BEGIN
     LTEXT "", 506, 12, 250, 410, 14, SS_PATHELLIPSIS | SS_NOPREFIX
     PUSHBUTTON "Открыть текст", 507, 224, 267, 100, 18, WS_DISABLED
     DEFPUSHBUTTON "Отменить", IDCANCEL, 331, 267, 91, 18
+END
+103 DIALOGEX 0, 0, 390, 240
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Расшифровка"
+FONT 10, "Segoe UI"
+BEGIN
+    EDITTEXT 702, 14, 14, 362, 182, ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL
+    CONTROL "Удалить", 704, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 205, 73, 22
+    CONTROL "Копировать", 703, "Button", BS_OWNERDRAW | WS_TABSTOP, 200, 205, 92, 22
+    CONTROL "Закрыть", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 298, 205, 78, 22
+END
+
+104 DIALOGEX 0, 0, 310, 134
+STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Клавиши диктовки"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Нажмите сочетание с Ctrl или Alt либо одну из клавиш F1–F11.", -1, 14, 12, 282, 24
+    CONTROL "", 406, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 14, 40, 281, 20
+    LTEXT "Нажмите один раз для записи, ещё раз для завершения.", 408, 14, 67, 282, 25
+    CONTROL "По умолчанию", 407, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 98, 89, 22
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 138, 98, 68, 22
+    CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 212, 98, 83, 22
 END

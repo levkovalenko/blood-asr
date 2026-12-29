@@ -42,7 +42,7 @@ fn begin() -> Session needs { Desktop } {
         Desktop.status(3, "Микрофон недоступен. Проверьте разрешение на запись")
         return Session {}
     }
-    Desktop.status(1, "Говорите…   Ctrl + Alt + Space — готово")
+    Desktop.status(1, "Говорите…")
     Session { phase: .Recording, model, lang, editor: option(2), preview: Desktop.preview() != 0 }
 }
 
@@ -80,7 +80,10 @@ fn pump(mut s: Session, stop: bool) needs { Desktop } {
         return
     }
     if s.preview_start() is .Some(from) {
-        if !send(s, from, true) { s.pending = false } else { s.batch = s.batch + 1 }
+        if !send(s, from, true) {
+            s.pending = false
+            Desktop.status(7, "Превью недоступно · запись продолжается")
+        } else { s.batch = s.batch + 1 }
     }
 }
 
@@ -144,13 +147,13 @@ fn commit_text(mut s: Session, mut history: History, text: str, warning: str) ne
     s = Session {}
     let sent = Desktop.deliver(history.last, 0)
     if sent == 0 {
-        Desktop.status(3, "Ввод не выполнен. Скопируйте текст через трей")
+        Desktop.status(3, "Буфер обмена занят · текст доступен через трей")
     } else if warning != "" {
         Desktop.status(3, warning)
     } else if sent == 2 {
-        Desktop.status(4, "Текст скопирован")
+        Desktop.status(4, "Скопировано · Ctrl + V для вставки")
     } else {
-        Desktop.status(4, "Готово")
+        Desktop.status(4, "Скопировано · отправлена вставка")
     }
 }
 
@@ -173,7 +176,8 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32) needs { Desktop
     if slot == 0 {
         let result = if code == 200 { parse_text(payload) } else { "" }
         s.preview_done(code, result)
-        if s.phase == .Recording && result != "" { Desktop.status(1, "ASR ${s.batch} · ${s.shown}") }
+        if s.phase == .Recording && code != 200 { Desktop.status(7, failure("Превью", code)) }
+        if s.phase == .Recording && result != "" { Desktop.status(5, s.shown) }
         return
     }
     if s.phase == .Correcting {
@@ -218,6 +222,7 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32) needs { Desktop
         return
     }
     if s.editor != "" && result != "" {
+        if !s.file { Desktop.status(6, result) }
         let title = if s.file { "Фрагмент ${s.batch} · LLM · корректировка" } else { "LLM · корректирую текст…" }
         Desktop.status(2, title)
         if Desktop.submit(1, "", edit_request(s.editor, result)) != 0 {

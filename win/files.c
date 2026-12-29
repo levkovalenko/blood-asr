@@ -11,6 +11,9 @@ static WCHAR path[2][4096];
 static uint64_t processed, duration;
 static unsigned batch;
 static BOOL with_editor;
+static WCHAR *transcript;
+static size_t used_chars;
+static BOOL history_full;
 
 BOOL file_active(void) { return source != NULL; }
 BOOL file_ready(void) { return decoder_ready(source); }
@@ -110,6 +113,8 @@ int ow_select_file(void) {
         return 0;
     }
     processed = duration = batch = 0;
+    used_chars=0;
+    history_full=FALSE;
     SetDlgItemText(panel, 501, input);
     SetDlgItemText(panel, 505, path[0]);
     SetDlgItemText(panel, 506, with_editor ? path[1] : L"Корректировка LLM выключена");
@@ -157,7 +162,17 @@ int ow_save_part(int raw, const char *text, size_t len) {
     if (!WriteFile(h, "\r\n\r\n", 4, &bytes, NULL) || bytes != 4 || !FlushFileBuffers(h)) return 0;
     int n = 0;
     WCHAR *value = wide(text, len, &n);
-    if (n > 6000) value[6000] = 0;
+    if (!raw && len && !history_full && !(config.options & NO_HISTORY)) {
+        size_t next=used_chars+(used_chars?4:0)+n;
+        WCHAR *buf=value && next<=TEXT_LIMIT ? realloc(transcript,(next+1)*sizeof(WCHAR)) : NULL;
+        if (buf) {
+            transcript=buf;
+            if (used_chars) memcpy(buf+used_chars,L"\r\n\r\n",4*sizeof(WCHAR));
+            memcpy(buf+next-n,value,(n+1)*sizeof(WCHAR));
+            used_chars=next;
+        } else history_full=TRUE;
+    }
+    if (value && n > 6000) value[6000] = 0;
     append_log(value ? value : L"[пауза]");
     free(value);
     return 1;
@@ -186,6 +201,12 @@ void ow_end_file(int success, const char *text, size_t len) {
     close_outputs();
     if (success) SendDlgItemMessage(panel, 502, PBM_SETPOS, 1000, 0);
     file_status(text, len);
+    if (success && (history_full || transcript)) {
+        BOOL saved=!history_full && history_add(transcript,(DWORD)(processed/32000),TRUE);
+        history_notice(saved);
+        if (!saved) append_log(L"TXT сохранён. Не удалось добавить текст в историю.");
+    }
+    free(transcript); transcript=NULL;
     SetDlgItemText(panel, IDCANCEL, L"Закрыть");
     EnableWindow(GetDlgItem(panel, 507), TRUE);
     FlashWindow(panel, TRUE);

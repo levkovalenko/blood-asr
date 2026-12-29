@@ -100,7 +100,7 @@ uint64_t ow_option(int which, char *out, size_t cap) {
 }
 void ow_status(int mode, const char *text, size_t len) {
     if (mode == 3 && equals(text,len,"LLM · HTTP 503 · оставлен текст ASR")) ++fallbacks;
-    if (mode == 1 && equals(text,len,"ASR 1 · Промежуточный текст")) ++seen_preview;
+    if (mode == 5 && equals(text,len,"Промежуточный текст")) ++seen_preview;
 }
 int ow_capture(int stop, uint8_t *out, size_t cap) {
     size_t n = stop ? 1600 : 64000;
