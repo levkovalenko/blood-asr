@@ -349,12 +349,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         CheckDlgButton(dlg, 401, startup_enabled());
         return TRUE;
     }
-    if (msg == WM_CTLCOLORDLG || msg == WM_CTLCOLORSTATIC) {
-        SetBkColor((HDC)w,RGB(255,255,255));
-        int id = GetDlgCtrlID((HWND)l);
-        SetTextColor((HDC)w,id==601 || id==602 ? RGB(195,32,68) : RGB(50,45,57));
-        return (INT_PTR)GetStockObject(WHITE_BRUSH);
-    }
+    if (theme_dialog(msg,w)) return theme_dialog(msg,w);
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK); return TRUE; }
     if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
     if (msg == WM_COMMAND) {
@@ -406,7 +401,7 @@ BOOL edit_settings(void) {
 int ow_preview(void) { return config.enabled && !(config.options & QUIET_MODE); }
 
 uint64_t ow_option(int which, char *out, size_t cap) {
-    const WCHAR *value = which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
+    const WCHAR *value = which==5?instructions_for(result_window()):which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
         which == 1 ? config.language : (*config.url ? config.model : L"");
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, out, (int)cap, NULL, NULL);
     return n > 0 ? (uint64_t)n - 1 : 0;

@@ -117,6 +117,7 @@ int ow_retry(const char *text, size_t len) {
 }
 
 uint64_t ow_option(int which, char *out, size_t cap) {
+    if (which>2) return 0;
     return (uint64_t)snprintf(out,cap,"%s", which == 2 ? (enabled ? "qwen" : "") : which ? "ru" : "test/model");
 }
 void ow_status(int mode, const char *text, size_t len) {
@@ -186,3 +187,4 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     memcpy(out, response[slot], used[slot]);
     return status[slot];
 }
+uint64_t ow_rewrite(const char *text,size_t n,char *out,size_t cap) { (void)text; (void)n; (void)out; (void)cap; return 0; }

@@ -4,19 +4,32 @@
 #include <stdio.h>
 #include <windowsx.h>
 
-#define INK RGB(41,17,28)
-#define SUB RGB(106,101,117)
-#define RULE RGB(231,228,234)
-#define PAPER RGB(255,255,255)
-#define TINT RGB(251,247,247)
-#define RED RGB(202,22,58)
-#define NIGHT RGB(39,24,35)
+#define INK (dark_theme()?RGB(241,235,240):RGB(41,17,28))
+#define SUB (dark_theme()?RGB(190,177,190):RGB(106,101,117))
+#define RULE (dark_theme()?RGB(68,57,70):RGB(231,228,234))
+#define PAPER (dark_theme()?RGB(25,21,29):RGB(255,255,255))
+#define TINT (dark_theme()?RGB(39,34,44):RGB(251,247,247))
+#define RED (dark_theme()?RGB(233,55,94):RGB(202,22,58))
+#define NIGHT (dark_theme()?RGB(53,32,49):RGB(39,24,35))
 #define ROUGE RGB(232,43,76)
-#define ROSE RGB(255,235,240)
+#define ROSE (dark_theme()?RGB(78,34,54):RGB(255,235,240))
 #define ONE (DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 #define CENTER (ONE|DT_CENTER)
-enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON };
+enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON, PERSONAL, METRICS };
 static HWND home, list, filter, viewer;
+static HBRUSH paper_brush(void) {
+    static HBRUSH dark;
+    if (!dark) dark=CreateSolidBrush(RGB(25,21,29));
+    return dark_theme()?dark:(HBRUSH)GetStockObject(WHITE_BRUSH);
+}
+INT_PTR theme_dialog(UINT msg,WPARAM wp) {
+    if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC || msg==WM_CTLCOLOREDIT || msg==WM_CTLCOLORLISTBOX) {
+        SetBkColor((HDC)wp,PAPER);
+        SetTextColor((HDC)wp,INK);
+        return (INT_PTR)paper_brush();
+    }
+    return FALSE;
+}
 static HFONT small, normal, bold, large, number, glyph;
 static HICON mark;
 static int activity, selected[HISTORY_LIMIT];
@@ -104,10 +117,10 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     BOOL link=id==CLEAR;
     COLORREF bg=disabled ? TINT : primary ? (pressed?RGB(159,12,48):hot?RGB(245,54,94):id==RECORD?ROUGE:RED) :
                 pressed ? RGB(250,214,224) : hot ? ROSE : id==406?TINT:PAPER;
-    draw_box(dc,r,primary || link ? bg : hot || id==406 ? RED : RGB(220,214,220),11);
+    draw_box(dc,r,primary || link ? bg : hot || id==406 ? RED : RULE,11);
     InflateRect(&r,-1,-1);
     draw_box(dc,r,bg,10);
-    COLORREF c=disabled?RGB(154,144,153):primary?PAPER:link?(hot?RED:SUB):INK;
+    COLORREF c=disabled?RGB(154,144,153):primary?RGB(255,255,255):link?(hot?RED:SUB):INK;
     int pic=id==FILE_BUTTON?IDI_FOLDER:id==SETTINGS?IDI_PREFERENCES:0;
     const WCHAR *symbol=id==RECORD?(activity==1?L"\uE71A":activity==2?L"\uE711":L"\uE720"):
         id==HOTKEY_BUTTON ? L"\uE765" : NULL;
@@ -214,7 +227,7 @@ static void banner(HDC dc,int w) {
     COLORREF accent=failed?RGB(255,176,112):RGB(255,91,126);
     int bars[]={4,9,16,10,23,14,7,12,4};
     for (int i=0;i<9;i++) box(dc,51+i*5,127-bars[i],3,2*bars[i],accent,2);
-    label(dc,large,title,114,89,w-370,34,PAPER,ONE);
+    label(dc,large,title,114,89,w-370,34,RGB(255,255,255),ONE);
     label(dc,bold,tip,114,124,w-370,43,RGB(227,213,225),DT_WORDBREAK|DT_END_ELLIPSIS);
 }
 
@@ -248,12 +261,13 @@ static void paint(HWND h,HDC dc) {
     BOOL ready=!!*config.url;
     box(dc,31,r.bottom-27,8,8,ready?RGB(24,148,107):RED,4);
     WCHAR info[380];
-    if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
+    if (failed_count()) swprintf(info,COUNT(info),L"Повторить через трей   ·   записей в памяти %d",failed_count());
+    else if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
     else if (!ready) wcscpy(info,L"Укажите сервер ASR в настройках");
-    else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls",
+    else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls   ·   %ls",profile_label(),
         config.options & QUIET_MODE ? L"Скрытый режим" : config.enabled ? L"Превью включено":L"Превью выключено",
         editor.enabled?L"ASR + LLM":L"ASR",config.model);
-    label(dc,small,info,47,r.bottom-46,w-210,46,save_error?RED:SUB,ONE);
+    label(dc,small,info,47,r.bottom-46,w-348,46,save_error?RED:SUB,ONE);
 
 }
 
@@ -327,18 +341,49 @@ static INT_PTR CALLBACK details(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         WCHAR *text=history_text(i);
         SendDlgItemMessage(dlg,702,EM_SETLIMITTEXT,TEXT_LIMIT,0);
         SetDlgItemText(dlg,702,text?text:L"Не удалось открыть запись.");
+        WCHAR *raw=history_raw(i);
+        if (raw && text) {
+            SetDlgItemText(dlg,710,raw);
+            size_t n=wcslen(raw),m=wcslen(text),i0=0;
+            while (i0<n && i0<m && raw[i0]==text[i0]) i0++;
+            while (n>i0 && m>i0 && raw[n-1]==text[m-1]) { n--; m--; }
+            SendDlgItemMessage(dlg,710,EM_SETSEL,i0,n);
+            SendDlgItemMessage(dlg,702,EM_SETSEL,i0,m);
+        } else {
+            ShowWindow(GetDlgItem(dlg,710),SW_HIDE);
+            ShowWindow(GetDlgItem(dlg,711),SW_HIDE);
+            RECT label={14,10,376,23},box={14,25,376,196};
+            MapDialogRect(dlg,&label); MapDialogRect(dlg,&box);
+            MoveWindow(GetDlgItem(dlg,712),label.left,label.top,label.right-label.left,label.bottom-label.top,TRUE);
+            MoveWindow(GetDlgItem(dlg,702),box.left,box.top,box.right-box.left,box.bottom-box.top,TRUE);
+        }
+        free(raw);
         free(text);
         return TRUE;
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)lp,wp==703); return TRUE; }
-    if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC) {
-        SetBkColor((HDC)wp,PAPER);
-        return (INT_PTR)GetStockObject(WHITE_BRUSH);
+    if (theme_dialog(msg,wp)) return theme_dialog(msg,wp);
+    if (msg==WM_COMMAND && LOWORD(wp)==706) {
+        for (int i=0;i<entry_count;i++) if (entries[i].id==viewer_id) {
+            WCHAR *original=history_text(i);
+            int n=GetWindowTextLength(GetDlgItem(dlg,702));
+            WCHAR *edited=calloc(n+1,sizeof(WCHAR));
+            if (edited && original) {
+                GetDlgItemText(dlg,702,edited,n+1);
+                learn_pair(dlg,original,edited);
+            }
+            free(original); free(edited);
+            break;
+        }
+        return TRUE;
     }
     if (msg==WM_COMMAND && (LOWORD(wp)==703 || LOWORD(wp)==704)) {
         for (int i=0;i<entry_count;i++) if (entries[i].id==viewer_id) {
             if (LOWORD(wp)==703) {
-                if (copy_entry(i)) SetDlgItemText(dlg,703,L"Скопировано");
+                int n=GetWindowTextLength(GetDlgItem(dlg,702));
+                WCHAR *edited=calloc(n+1,sizeof(WCHAR));
+                if (edited && GetDlgItemText(dlg,702,edited,n+1) && copy_text(edited,n)) SetDlgItemText(dlg,703,L"Скопировано");
+                free(edited);
             } else if (MessageBox(dlg,L"Удалить запись из истории? Исходный файл и TXT останутся на диске.",
                                 TITLE,MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES) {
                 if (history_remove(i)) { DestroyWindow(dlg); refresh_list(); }
@@ -403,6 +448,8 @@ static void button(HWND h,int id,const WCHAR *s) {
     SendMessage(b,WM_SETFONT,(WPARAM)bold,FALSE);
 }
 static void layout(HWND h,int w,int height) {
+    MoveWindow(GetDlgItem(h,PERSONAL),w-525,16,110,40,TRUE);
+    MoveWindow(GetDlgItem(h,METRICS),w-289,height-42,120,36,TRUE);
     MoveWindow(GetDlgItem(h,SETTINGS),w-175,16,147,40,TRUE);
     MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-403,16,216,40,TRUE);
     MoveWindow(GetDlgItem(h,RECORD),w-225,103,170,48,TRUE);
@@ -420,6 +467,8 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         set_dialog_icons(h);
         button(h,RECORD,L"Диктовать");
         button(h,FILE_BUTTON,L"Открыть файл");
+        button(h,PERSONAL,L"Словарь");
+        button(h,METRICS,L"Аналитика");
         button(h,SETTINGS,L"Настройки");
         button(h,HOTKEY_BUTTON,shortcut_label);
         button(h,CLEAR,L"Очистить всё");
@@ -441,6 +490,8 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp)!=FILTER && HIWORD(wp)!=BN_CLICKED) return 0;
         switch (LOWORD(wp)) {
+        case PERSONAL: if (!activity && !settings_dialog) personalize(h); break;
+        case METRICS: show_metrics(h); break;
         case SETTINGS: send_command(5); break;
         case HOTKEY_BUTTON: if (settings_dialog) choose_key(settings_dialog); else choose_key(h); break;
         case RECORD: send_command(activity==2?3:1); break;
@@ -466,7 +517,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_CTLCOLOREDIT:
         SetBkColor((HDC)wp,TINT); SetTextColor((HDC)wp,INK); SetDCBrushColor((HDC)wp,TINT);
         return (LRESULT)GetStockObject(DC_BRUSH);
-    case WM_CTLCOLORLISTBOX: return (LRESULT)GetStockObject(WHITE_BRUSH);
+    case WM_CTLCOLORLISTBOX: return (LRESULT)paper_brush();
     case WM_MEASUREITEM: ((MEASUREITEMSTRUCT *)lp)->itemHeight=78; return TRUE;
     case WM_DRAWITEM:
         if (wp==RESULTS) row((DRAWITEMSTRUCT *)lp);
@@ -545,7 +596,7 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
     if (previous!=activity) {
         action_label();
         EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
-        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON};
+        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL};
         for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
     }
     invalidate_banner();
@@ -557,6 +608,7 @@ void home_update(void) {
     SetWindowText(GetDlgItem(home,HOTKEY_BUTTON),shortcut_label);
     EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
     refresh_list();
+    RedrawWindow(home,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
 void history_notice(BOOL saved) {
     save_error=!saved;

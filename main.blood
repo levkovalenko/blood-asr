@@ -23,6 +23,7 @@ extern service Desktop {
     fn dequeue(mut pcm: [u8]) -> i32 = "ow_dequeue"
     fn settle(action: i32) = "ow_settle"
     fn stop_input() = "ow_stop_input"
+    fn rewrite(data: [u8], mut dest: [u8]) -> u64 = "ow_rewrite"
     fn original(text: [u8]) = "ow_original"
     fn abort() = "ow_abort"
     fn submit(slot: i32, boundary: [u8], data: [u8]) -> i32 = "ow_submit"
@@ -31,7 +32,7 @@ extern service Desktop {
 }
 
 fn option(which: i32) -> str needs { Desktop } {
-    let buf = [0u8; 1024]
+    let buf = [0u8; 32768]
     let n = Desktop.option(which, mut buf)
     std.text.from_utf8_slice(buf[..n]) ?? ""
 }
@@ -257,11 +258,16 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32, checking: i32) 
         finish_file(mut s, false, "Не удалось записать исходную расшифровку.")
         return
     }
+    if result != "" {
+        let changed = std.bytes.Bytes.zeroed(262144)
+        let n = Desktop.rewrite(result, mut changed.slice_mut(0, 262144))
+        if n > 0 { result = std.text.from_utf8_lossy(changed.view_range(0, n)) }
+    }
     if s.editor != "" && result != "" {
         if !s.file { Desktop.status(6, result) }
         let title = if s.file { "Фрагмент ${s.batch} · LLM · корректировка" } else { "LLM · корректирую текст…" }
         Desktop.status(2, title)
-        if Desktop.submit(1, "", edit_request(s.editor, result)) != 0 {
+        if Desktop.submit(1, "", personal_request(s.editor, result, option(5))) != 0 {
             s.phase = .Correcting
             return
         }

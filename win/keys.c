@@ -239,9 +239,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         return TRUE;
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)lp,wp==IDOK); return TRUE; }
-    if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC) {
-        SetBkColor((HDC)wp,RGB(255,255,255)); return (INT_PTR)GetStockObject(WHITE_BRUSH);
-    }
+    if (theme_dialog(msg,wp)) return theme_dialog(msg,wp);
     if (msg==WM_COMMAND && LOWORD(wp)==412 && HIWORD(wp)==CBN_SELCHANGE) {
         purpose=(int)SendDlgItemMessage(dlg,412,CB_GETCURSEL,0,0);
         if (purpose<0 || purpose>3) purpose=0;

@@ -51,6 +51,10 @@ BOOL same_target(void);
 #define ACTION (WM_APP + 21)
 #define OPEN_HOME 13
 typedef struct {
+    DWORD audio, first, asr, llm, delivery, changed;
+} Metrics;
+typedef struct {
+    Metrics stats;
     ULONGLONG id;
     SYSTEMTIME time;
     DWORD seconds, words;
@@ -125,3 +129,17 @@ int shortcut_action(WPARAM id);
 void release_extra(void);
 const Settings *probe_settings(BOOL asr);
 const WCHAR *profile_label(void);
+void preferences_init(void);
+BOOL dark_theme(void);
+int export_format(void);
+int parallelism(void);
+const WCHAR *instructions_for(HWND h);
+void personalize(HWND owner);
+INT_PTR theme_dialog(UINT msg,WPARAM wp);
+void learn_pair(HWND owner,const WCHAR *before,const WCHAR *after);
+HWND result_window(void);
+BOOL history_record(const WCHAR *text,const WCHAR *raw,Metrics stats);
+WCHAR *history_raw(int index);
+void show_metrics(HWND parent);
+DWORD first_draft(void);
+void note_draft(void);

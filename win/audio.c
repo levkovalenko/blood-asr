@@ -9,7 +9,7 @@ static char frames[16][1600];
 static unsigned first;
 static ULONGLONG last_frame;
 static HWND target_window, target_focus;
-static DWORD recorded;
+static DWORD recorded, draft;
 static int level;
 static BOOL paused;
 BOOL is_paused(void) { return paused; }
@@ -101,7 +101,7 @@ void microphone_failure(WCHAR *out,size_t cap) {
 
 static int start_device(const WCHAR *name) {
     if (mic) { capture_error=MMSYSERR_ALLOCATED; return 0; }
-    recorded=0; level=0; paused=FALSE;
+    recorded=0; draft=0; level=0; paused=FALSE;
     UINT device=WAVE_MAPPER;
     if (*name) {
         for (UINT i=0;i<waveInGetNumDevs();i++) {
@@ -188,11 +188,15 @@ typedef struct Clip {
     struct Clip *next;
     HWND window,focus;
     size_t size;
+    DWORD first;
     BYTE pcm[];
 } Clip;
 static Clip *waiting, *tail, *active, *failed;
 static int failures;
+void note_draft(void) { if (!draft) draft=audio_ms(); }
+DWORD first_draft(void) { return active?active->first:draft; }
 int failed_count(void) { return failures; }
+HWND result_window(void) { return active?active->window:NULL; }
 BOOL has_pending(void) { return waiting && !active; }
 DWORD result_duration(void) { return active?(DWORD)(active->size/32):audio_ms(); }
 
@@ -222,6 +226,7 @@ int ow_enqueue(const uint8_t *pcm,size_t len) {
     item->window=target_window;
     item->focus=target_focus;
     item->size=n;
+    item->first=draft;
     memcpy(item->pcm,pcm,n);
     push(item);
     return (int)n;

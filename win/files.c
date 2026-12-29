@@ -37,10 +37,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==507); return TRUE; }
-    if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC) {
-        SetBkColor((HDC)w,RGB(255,255,255));
-        return (INT_PTR)GetStockObject(WHITE_BRUSH);
-    }
+    if (theme_dialog(msg,w)) return theme_dialog(msg,w);
     if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
         if (source) cancel_from_window();
         else DestroyWindow(dlg);

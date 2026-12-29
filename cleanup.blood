@@ -21,8 +21,12 @@ struct Choice { message: MessageText, finish_reason: Option<str> }
 struct ChatResult { choices: Vec<Choice> }
 
 fn edit_request(model: str, original: str) -> str {
+    personal_request(model, original, "")
+}
+
+fn personal_request(model: str, original: str, instructions: str) -> str {
     let messages = Vec.new<ChatMessage>()
-    messages.push(ChatMessage { role: "system", content: EDITOR })
+    messages.push(ChatMessage { role: "system", content: if instructions == "" { EDITOR } else { "$EDITOR\n$instructions" } })
     messages.push(ChatMessage { role: "user", content: original.clone() })
     std.json.encode(ChatRequest { model: model.clone(), messages, temperature: 0.0, stream: false })
 }

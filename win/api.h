@@ -28,3 +28,4 @@ int ow_dequeue(uint8_t *pcm,size_t cap);
 void ow_settle(int action);
 void ow_stop_input(void);
 void ow_original(const char *text,size_t n);
+uint64_t ow_rewrite(const char *text,size_t n,char *out,size_t cap);

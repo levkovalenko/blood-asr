@@ -70,7 +70,11 @@ STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "Расшифровка"
 FONT 10, "Segoe UI"
 BEGIN
-    EDITTEXT 702, 14, 14, 362, 182, ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL
+    LTEXT "Исходный ASR", 711, 14, 9, 350, 12
+    EDITTEXT 710, 14, 24, 362, 69, ES_MULTILINE | ES_NOHIDESEL | ES_READONLY | WS_VSCROLL
+    LTEXT "Итог   ·   исправьте фразу и добавьте её в словарь", 712, 14, 99, 360, 12
+    EDITTEXT 702, 14, 115, 362, 82, ES_MULTILINE | ES_NOHIDESEL | ES_WANTRETURN | WS_VSCROLL | ES_AUTOVSCROLL
+    CONTROL "В словарь", 706, "Button", BS_OWNERDRAW | WS_TABSTOP, 92, 205, 99, 22
     CONTROL "Удалить", 704, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 205, 73, 22
     CONTROL "Копировать", 703, "Button", BS_OWNERDRAW | WS_TABSTOP, 200, 205, 92, 22
     CONTROL "Закрыть", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 298, 205, 78, 22
@@ -91,4 +95,43 @@ BEGIN
     LTEXT "", 408, 15, 121, 282, 29
     CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 135, 160, 70, 23
     CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 211, 160, 86, 23
+END
+105 DIALOGEX 0,0,433,295
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Словарь и стиль"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Словарь", 601, 15, 11, 150, 15
+    LTEXT "Дополнительные инструкции LLM", 602, 222, 11, 200, 15
+    LTEXT "Как слышится = как писать", -1, 15, 29, 198, 13
+    LTEXT "Применяются при включённой коррекции", -1, 222, 29, 199, 13
+    EDITTEXT 801, 15, 45, 196, 98, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
+    EDITTEXT 802, 222, 45, 196, 98, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
+    CONTROL "Пример для ML", 807, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 150, 112, 20
+    CONTROL "Стиль по приложению", 803, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 222, 152, 195, 15
+    LTEXT "Экспорт файла", -1, 15, 181, 190, 13
+    LTEXT "Одновременные запросы ASR для файла", -1, 222, 181, 197, 13
+    COMBOBOX 805, 15, 197, 196, 95, CBS_DROPDOWNLIST | WS_TABSTOP
+    COMBOBOX 806, 222, 197, 196, 85, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT "Время субтитров определяется по границам фрагментов.", -1, 15, 225, 400, 18
+    CONTROL "Тёмная тема", 804, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 258, 145, 14
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 245, 253, 75, 24
+    CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 327, 253, 91, 24
+END
+106 DIALOGEX 0,0,350,246
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Аналитика диктовок"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "История диктовок",601,16,12,315,14
+    LTEXT "",901,16,33,318,14
+    LTEXT "Запишите первую диктовку, чтобы увидеть статистику.",902,16,55,319,17
+    LTEXT "До черновика   —",903,16,75,170,15
+    LTEXT "LLM   —",906,194,75,140,15
+    LTEXT "",904,16,95,320,14
+    LTEXT "",905,16,115,320,14
+    LTEXT "Ресурсы приложения",602,16,143,310,14
+    LTEXT "",907,16,164,320,15
+    LTEXT "Вставка учитывается при отправке команды. Редактор может отклонить её.",-1,16,192,209,38
+    CONTROL "Готово",IDCANCEL,"Button",BS_OWNERDRAW | WS_TABSTOP,250,198,84,24
 END

@@ -439,6 +439,7 @@ void ow_status(int mode,const char *text,size_t len) {
         swprintf(caption,COUNT(caption),L"Запись   ·   %.95ls",shortcut_label);
         wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
     } else if (mode==5) {
+        note_draft();
         keep_tail(msg);
         has_preview=TRUE;
         swprintf(caption,COUNT(caption),L"Черновик   ·   %.95ls",shortcut_label);
@@ -550,6 +551,7 @@ int ow_open(void) {
     DWORD pos_bytes=sizeof position;
     if (RegGetValue(HKEY_CURRENT_USER,prefs,L"Panel",RRF_RT_REG_BINARY,NULL,&position,&pos_bytes)!=ERROR_SUCCESS ||
         pos_bytes!=sizeof position) ZeroMemory(&position,sizeof position);
+    preferences_init();
     load_microphone();
     init_shortcut(window);
     font=make_font(19,FW_NORMAL);
@@ -744,7 +746,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
         trace_stage("delivery",(DWORD)result);
         trace_stage("asr.ms",last_asr);
         trace_stage("llm.ms",last_llm);
-        history_notice(history_add(value,max(1u,(result_duration()+500)/1000),FALSE));
+        history_notice(history_record(value,raw_text,(Metrics){result_duration(),first_draft(),last_asr,last_llm,(DWORD)result,0}));
     }
     free(value);
     return result;

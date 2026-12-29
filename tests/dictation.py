@@ -46,7 +46,7 @@ def wait(label,fn,timeout=8):
             return val
         if client.poll() is not None: raise RuntimeError(f"Exited {client.returncode:#x} at {label}")
         time.sleep(.05)
-    print("Foreground:",txt(foreground()),"Recorder:",txt(ctrl(home,610)),flush=True)
+    print("Foreground:",ascii(txt(foreground())),"Recorder:",ascii(txt(ctrl(home,610))),flush=True)
     raise RuntimeError("timeout at "+label)
 def chord(*keys):
     for k in keys:
@@ -145,7 +145,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         fill(dlg,203,"en")
         send(ctrl(dlg,208),241,1,0)
         post(ctrl(dlg,209),245,0,0)
-        wait("GET models via Windows",lambda:txt(ctrl(dlg,202))=="test-whisper")
+        wait("GET models via Windows",lambda:"Список получен" in txt(ctrl(dlg,410)) and txt(ctrl(dlg,202))=="test-whisper")
         send(ctrl(dlg,202),0x14f,0,0)
         post(ctrl(dlg,210),245,0,0)
         wait("ASR test WAV",lambda:txt(ctrl(dlg,410)).startswith("ASR отвечает"))
