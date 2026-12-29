@@ -12,6 +12,20 @@
 
 Read the [conditions](https://signpath.org/terms) and [application](https://signpath.org/apply). Prepare the public project and download links, privacy policy, repository owner and contributor roles, and evidence of real use of **this client**. Use its own release statistics and independent discussions. Do not claim the upstream project's adoption. The maintainer supplies account details, makes the required decisions on data processing and conduct, and submits the form.
 
+### Project links for the application
+
+| Field | Public reference |
+|---|---|
+| Project name | OpenWhispr Lite |
+| Repository and homepage | [levkovalenko/blood-asr](https://github.com/levkovalenko/blood-asr) |
+| Download page | [Windows x64 preview v0.2.1, unsigned](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1) |
+| Build system | [GitHub Actions, verified preview build](https://github.com/levkovalenko/blood-asr/actions/runs/52504832728) |
+| Privacy policy | [PRIVACY.md](https://github.com/levkovalenko/blood-asr/blob/master/PRIVACY.md) |
+| License | [MIT](https://github.com/levkovalenko/blood-asr/blob/master/LICENSE) |
+| Code signing policy | [Current status](https://github.com/levkovalenko/blood-asr#code-signing-policy) |
+
+The preview is public and unsigned. Update the download and build links when submitting a later release. Build logs document provenance. Provide separate evidence of adoption from genuine downloads and community feedback.
+
 Suggested tagline for the form
 
 > A native Windows tray client for dictation and long audio transcription using user-selected speech and text APIs.
