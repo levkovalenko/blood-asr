@@ -48,11 +48,13 @@ def wait(label,fn,timeout=8):
         time.sleep(.05)
     print("Foreground:",txt(foreground()),"Recorder:",txt(ctrl(home,610)),flush=True)
     raise RuntimeError("timeout at "+label)
-def shortcut():
-    for k in (17,18,32):
+def chord(*keys):
+    for k in keys:
         key(k,0,0,0)
-    for k in (32,18,17):
+    for k in reversed(keys):
         key(k,0,2,0)
+
+def shortcut(): chord(17,18,32)
 
 calls=[]
 class Server(BaseHTTPRequestHandler):
@@ -105,6 +107,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         panel=find("OWLiteWindow","BloodASR")
         post(ctrl(home,612),245,0,0)
         dlg=wait("Settings button",lambda:find("#32770","BloodASR    /    Настройки"))
+        post(ctrl(dlg,421),245,0,0)
+        wait("microphone level",lambda:send(ctrl(dlg,422),0x408,0,0)>0)
+        post(ctrl(dlg,421),245,0,0)
+        wait("local mic test",lambda:"Сигнал есть" in txt(ctrl(dlg,410)))
+        assert not calls
         fill(dlg,201,f"http://127.0.0.1:{http.server_port}/v1")
         fill(dlg,203,"en")
         send(ctrl(dlg,208),241,1,0)
@@ -118,10 +125,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         focus(home)
         rect=w.RECT()
         bounds=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
-        def click(control):
-            assert bounds(ctrl(home,control),c.byref(rect))
-            x=(rect.left+rect.right)//2
-            y=(rect.top+rect.bottom)//2
+        def click(control,parent=home):
+            assert bounds(ctrl(parent,control),c.byref(rect))
+            at((rect.left+rect.right)//2,(rect.top+rect.bottom)//2)
+        def at(x,y):
             assert u.SetCursorPos(x,y)
             time.sleep(.1)
             u.mouse_event(2,0,0,0,0)
@@ -152,6 +159,26 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         key(27,0,0,0); key(27,0,2,0)
         wait("cancel with Escape",lambda:txt(ctrl(home,610))=="Диктовать")
         wait("cancel status hides",lambda:not visible(panel),6)
+        def set_key(keys,label):
+            focus(home)
+            click(616)
+            picker=wait("open shortcut picker",lambda:find("#32770","Клавиши диктовки"))
+            focus(picker)
+            click(406,picker)
+            chord(*keys)
+            wait("capture "+label,lambda:txt(ctrl(picker,406))==label,3)
+            click(1,picker)
+            wait("apply "+label,lambda:txt(ctrl(home,616))==label)
+        for keys,label in [((119,),"F8"),((17,32),"Ctrl + Space")]:
+            set_key(keys,label)
+            chord(*keys)
+            wait("start with "+label,lambda:visible(panel),3)
+            stable_record(.5)
+            chord(27)
+            wait("cancel "+label,lambda:not visible(panel),6)
+        set_key((17,18,32),"Ctrl + Alt + Space")
+        post(home,16,0,0)
+        wait("close to tray",lambda:not visible(home))
         calls.clear()
         target=subprocess.Popen([str(Path("desktop-test.exe").resolve()),"editor"])
         try:
@@ -164,11 +191,17 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("preview request",lambda:calls and calls[0][0]=="preview.wav",5)
             time.sleep(2.1)
             assert visible(panel)
-            shortcut()
+            assert foreground()==field
+            assert bounds(panel,c.byref(rect))
+            at(rect.right-95,rect.top+26)
+            assert foreground()==field,"overlay stole keyboard focus"
             wait("final ASR response",lambda:any(n=="recording.wav" for n,_ in calls),35)
             result=next(t for n,t in calls if n=="recording.wav")
             wait("final text pasted at cursor",lambda:txt(field)==result)
             wait("history result",lambda:send(ctrl(home,614),0x18b,0,0)>0)
+            log=(Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log").read_text("ascii")
+            assert "asr.http=200" in log and "delivery=1" in log and "test-whisper" not in log, log
+            print("PASS: tray, overlay stop, retained focus, real paste and diagnostic stages",flush=True)
         finally:
             target.terminate()
             target.wait()

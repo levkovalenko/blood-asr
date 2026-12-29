@@ -1,6 +1,6 @@
 #pragma code_page(65001)
 #include <windows.h>
-101 DIALOGEX 0, 0, 492, 329
+101 DIALOGEX 0, 0, 492, 350
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "BloodASR    /    Настройки"
 FONT 10, "Segoe UI"
@@ -39,10 +39,13 @@ BEGIN
     CONTROL "Сохранять историю на этом компьютере", 403, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 221, 222, 12
     LTEXT "Клавиши диктовки", -1, 13, 250, 85, 15
     CONTROL "Клавиши", 405, "Button", BS_OWNERDRAW | WS_TABSTOP, 100, 243, 145, 22
-    LTEXT "Итоговый текст всегда остаётся в буфере обмена.", -1, 258, 249, 218, 27
-    LTEXT "История хранит до 200 записей. Аудио не сохраняется.", 410, 13, 282, 270, 34
-    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 290, 76, 24
-    CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 383, 290, 94, 24
+    LTEXT "Тест микрофона не отправляет звук на сервер.", -1, 255, 249, 220, 22
+    COMBOBOX 420, 13, 272, 230, 92, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Проверить микрофон", 421, "Button", BS_OWNERDRAW | WS_TABSTOP, 254, 269, 139, 22
+    CONTROL "", 422, "msctls_progress32", WS_CHILD | WS_VISIBLE, 401, 276, 76, 8
+    LTEXT "В истории сохраняется текст, без аудио.", 410, 13, 303, 277, 36
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 306, 76, 24
+    CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 383, 306, 94, 24
 END
 
 102 DIALOGEX 0, 0, 435, 292
@@ -70,15 +73,17 @@ BEGIN
     CONTROL "Закрыть", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 298, 205, 78, 22
 END
 
-104 DIALOGEX 0, 0, 310, 134
+104 DIALOGEX 0, 0, 312, 171
 STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "Клавиши диктовки"
 FONT 10, "Segoe UI"
 BEGIN
-    LTEXT "Нажмите сочетание с Ctrl или Alt либо одну из клавиш F1–F11.", -1, 14, 12, 282, 24
-    CONTROL "", 406, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 14, 40, 281, 20
-    LTEXT "Нажмите один раз для записи, ещё раз для завершения.", 408, 14, 67, 282, 25
-    CONTROL "По умолчанию", 407, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 98, 89, 22
-    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 138, 98, 68, 22
-    CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 212, 98, 83, 22
+    LTEXT "Нажмите клавишу или сочетание в поле ниже", -1, 15, 12, 282, 14
+    CONTROL "", 406, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 31, 282, 28
+    CONTROL "F8", 409, "Button", BS_OWNERDRAW | WS_TABSTOP, 15, 65, 45, 21
+    CONTROL "Ctrl + Space", 411, "Button", BS_OWNERDRAW | WS_TABSTOP, 65, 65, 96, 21
+    CONTROL "Ctrl + Alt + Space", 407, "Button", BS_OWNERDRAW | WS_TABSTOP, 166, 65, 131, 21
+    LTEXT "", 408, 15, 96, 282, 29
+    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 135, 135, 70, 23
+    CONTROL "Применить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 211, 135, 86, 23
 END

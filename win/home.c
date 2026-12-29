@@ -9,7 +9,9 @@
 #define RULE RGB(231,228,234)
 #define PAPER RGB(255,255,255)
 #define TINT RGB(251,247,247)
-#define RED RGB(179,8,39)
+#define RED RGB(202,22,58)
+#define NIGHT RGB(39,24,35)
+#define ROUGE RGB(232,43,76)
 #define ROSE RGB(255,235,240)
 #define ONE (DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 #define CENTER (ONE|DT_CENTER)
@@ -18,7 +20,10 @@ static HWND home, list, filter, viewer;
 static HFONT small, normal, bold, large, number, glyph;
 static HICON mark;
 static int activity, selected[HISTORY_LIMIT];
-static BOOL save_error;
+static BOOL save_error,failed;
+static HWND hovered;
+static DWORD meter_seconds;
+static HICON icons[8];
 static ULONGLONG copied_id;
 static WCHAR headline[200], snippet[500];
 static ULONGLONG viewer_id;
@@ -33,7 +38,7 @@ static void fonts(void) {
     small=make_font(13,FW_NORMAL);
     normal=make_font(16,FW_NORMAL);
     bold=make_font(15,FW_SEMIBOLD);
-    large=make_font(29,FW_BOLD);
+    large=make_font(22,FW_SEMIBOLD);
     number=make_font(24,FW_SEMIBOLD);
 }
 
@@ -63,46 +68,77 @@ static void label(HDC dc,HFONT font,const WCHAR *s,int x,int y,int w,int h,COLOR
 }
 
 static void art(HDC dc,int id,int x,int y,int size) {
-    HICON icon=LoadImage(GetModuleHandle(NULL),MAKEINTRESOURCE(id),IMAGE_ICON,size,size,LR_DEFAULTCOLOR);
-    if (icon) { DrawIconEx(dc,x,y,icon,size,size,0,NULL,DI_NORMAL); DestroyIcon(icon); }
+    if (!icons[id]) icons[id]=LoadImage(GetModuleHandle(NULL),MAKEINTRESOURCE(id),IMAGE_ICON,size,size,LR_DEFAULTCOLOR);
+    if (icons[id]) DrawIconEx(dc,x,y,icons[id],size,size,0,NULL,DI_NORMAL);
+}
+
+static LRESULT CALLBACK hover_button(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+    (void)id; (void)data;
+    if (msg==WM_SETCURSOR) { SetCursor(LoadCursor(NULL,IDC_HAND)); return TRUE; }
+    if (msg==WM_ERASEBKGND) return TRUE;
+    if (msg==WM_MOUSEMOVE && hovered!=h) {
+        TRACKMOUSEEVENT track={sizeof track,TME_LEAVE,h,0};
+        TrackMouseEvent(&track);
+        hovered=h;
+        InvalidateRect(h,NULL,FALSE);
+    }
+    if (msg==WM_MOUSELEAVE || msg==WM_NCDESTROY) {
+        if (hovered==h) hovered=NULL;
+        if (msg==WM_MOUSELEAVE) InvalidateRect(h,NULL,FALSE);
+    }
+    return DefSubclassProc(h,msg,wp,lp);
 }
 
 void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     fonts();
     BOOL pressed=item->itemState&ODS_SELECTED, disabled=item->itemState&ODS_DISABLED;
+    UINT id=item->CtlID;
+    BOOL hot=hovered==item->hwndItem && !disabled;
     WCHAR text[110];
     GetWindowText(item->hwndItem,text,COUNT(text));
     RECT r=item->rcItem;
-    HDC dc=item->hDC;
-    draw_box(dc,r,PAPER,0);
-    BOOL link=item->CtlID==CLEAR || item->CtlID==HOTKEY_BUTTON;
-    COLORREF bg=disabled ? TINT : primary ? (pressed?RGB(144,20,50):RED) : pressed ? ROSE : link ? PAPER : TINT;
-    draw_box(dc,r,primary ? bg : link ? PAPER : RULE,10);
+    HDC dc=CreateCompatibleDC(item->hDC);
+    HBITMAP image=CreateCompatibleBitmap(item->hDC,r.right,r.bottom);
+    HGDIOBJ old=SelectObject(dc,image);
+    draw_box(dc,r,id==RECORD?NIGHT:PAPER,0);
+    BOOL link=id==CLEAR;
+    COLORREF bg=disabled ? TINT : primary ? (pressed?RGB(159,12,48):hot?RGB(245,54,94):id==RECORD?ROUGE:RED) :
+                pressed ? RGB(250,214,224) : hot ? ROSE : id==406?TINT:PAPER;
+    draw_box(dc,r,primary || link ? bg : hot || id==406 ? RED : RGB(220,214,220),11);
     InflateRect(&r,-1,-1);
-    draw_box(dc,r,bg,9);
-    COLORREF c=disabled?SUB:primary?PAPER:link?RED:INK;
-    int pic=item->CtlID==RECORD && !activity?IDI_MIC:item->CtlID==FILE_BUTTON?IDI_FOLDER:
-            item->CtlID==SETTINGS?IDI_PREFERENCES:0;
-    const WCHAR *symbol=item->CtlID==RECORD && activity?L"\uE71A":
-        item->CtlID==HOTKEY_BUTTON ? L"\uE765" : NULL;
+    draw_box(dc,r,bg,10);
+    COLORREF c=disabled?RGB(154,144,153):primary?PAPER:link?(hot?RED:SUB):INK;
+    int pic=id==FILE_BUTTON?IDI_FOLDER:id==SETTINGS?IDI_PREFERENCES:0;
+    const WCHAR *symbol=id==RECORD?(activity==1?L"\uE71A":activity==2?L"\uE711":L"\uE720"):
+        id==HOTKEY_BUTTON ? L"\uE765" : NULL;
     if (symbol || pic) {
         SIZE size;
         HGDIOBJ prev=SelectObject(dc,bold);
         GetTextExtentPoint32(dc,text,(int)wcslen(text),&size);
         SelectObject(dc,prev);
-        int x=max(4,(r.right-size.cx-(pic?34:24))/2);
-        if (pic) art(dc,pic,x,(r.bottom+r.top-28)/2,28);
+        int x=max(4,(r.right-size.cx-(pic?32:26))/2);
+        if (pic) art(dc,pic,x,(r.bottom+r.top-26)/2,26);
         else label(dc,glyph,symbol,x,r.top,20,r.bottom-r.top,c,CENTER);
-        r.left+=pic?34:24;
+        r.left+=pic?32:26;
     }
-    draw_label(dc, item->CtlID==CLEAR?small:bold,text,r,c,CENTER);
-    if (item->itemState&ODS_FOCUS) { InflateRect(&r,-4,-4); DrawFocusRect(dc,&r); }
+    draw_label(dc,id==CLEAR?small:bold,text,r,c,CENTER);
+    if ((item->itemState&ODS_FOCUS) && !(item->itemState&ODS_NOFOCUSRECT)) {
+        r=item->rcItem; InflateRect(&r,-5,-5); DrawFocusRect(dc,&r);
+    }
+    BitBlt(item->hDC,0,0,item->rcItem.right,item->rcItem.bottom,dc,0,0,SRCCOPY);
+    SelectObject(dc,old); DeleteObject(image); DeleteDC(dc);
 }
 
 void style_dialog(HWND dlg) {
     fonts();
     set_dialog_icons(dlg);
     for (int id=601;id<=602;id++) SendDlgItemMessage(dlg,id,WM_SETFONT,(WPARAM)bold,FALSE);
+    for (HWND h=GetWindow(dlg,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT)) {
+        WCHAR cls[20];
+        GetClassName(h,cls,COUNT(cls));
+        if (!_wcsicmp(cls,L"Button") && (GetWindowLongPtr(h,GWL_STYLE)&BS_TYPEMASK)==BS_OWNERDRAW)
+            SetWindowSubclass(h,hover_button,52,0);
+    }
 }
 
 static void format_time(WCHAR *s, DWORD sec) {
@@ -139,41 +175,61 @@ static void stats(HDC dc,int w) {
     int step=(w-60)/5;
     for (int i=0;i<4;i++) {
         int x=30+i*step;
-        label(dc,small,names[i],x+14,158,step-16,21,SUB,ONE);
-        label(dc,number,val[i],x+14,180,step-15,34,INK,ONE);
-        box(dc,x+step,166,1,40,RULE,0);
+        label(dc,small,names[i],x+8,190,step-16,21,SUB,ONE);
+        label(dc,number,val[i],x+8,210,step-15,34,INK,ONE);
+        box(dc,x+step-8,198,1,40,RULE,0);
     }
     int x=30+step*4;
-    label(dc,small,L"Слова за 7 дней",x+17,158,step-19,21,SUB,ONE);
+    label(dc,small,L"Слова за 7 дней",x+8,190,step-19,21,SUB,ONE);
     int bar=(step-32)/7;
     for (int i=0;i<7;i++) {
         int h=week[i] ? 4+(int)(24.0*week[i]/peak) : 3;
-        box(dc,x+18+bar*i,208-h,bar-4,h,week[i]?RED:RGB(218,211,221),3);
+        box(dc,x+8+bar*i,238-h,bar-4,h,week[i]?RED:RGB(218,211,221),3);
     }
+}
+
+static void banner(HDC dc,int w) {
+    box(dc,28,76,w-56,102,NIGHT,19);
+    WCHAR state[255],hint[300];
+    const WCHAR *title=state,*tip=hint;
+    if (activity) {
+        if (activity==1) {
+            WCHAR time[40]; format_time(time,meter_seconds);
+            swprintf(state,COUNT(state),L"%ls    %ls",time,headline);
+        } else title=headline;
+        tip=snippet;
+    } else if (failed) {
+        title=L"Проверьте диктовку";
+        tip=snippet;
+    } else if (!*config.url) {
+        title=L"Подключите распознавание";
+        tip=L"Добавьте сервер и выберите модель Whisper";
+    } else {
+        title=L"Готов к диктовке";
+        swprintf(hint,COUNT(hint),L"%ls в любом поле ввода. Ещё раз для остановки.",shortcut_label);
+    }
+    COLORREF accent=failed?RGB(255,176,112):RGB(255,91,126);
+    int bars[]={4,9,16,10,23,14,7,12,4};
+    for (int i=0;i<9;i++) box(dc,51+i*5,127-bars[i],3,2*bars[i],accent,2);
+    label(dc,large,title,114,89,w-370,34,PAPER,ONE);
+    label(dc,bold,tip,114,124,w-370,43,RGB(227,213,225),DT_WORDBREAK|DT_END_ELLIPSIS);
 }
 
 static void paint(HWND h,HDC dc) {
     RECT r; GetClientRect(h,&r);
     int w=r.right;
     draw_box(dc,r,PAPER,0);
-    DrawIconEx(dc,30,17,mark,38,38,0,NULL,DI_NORMAL);
+    DrawIconEx(dc,28,16,mark,40,40,0,NULL,DI_NORMAL);
     label(dc,number,TITLE,78,15,160,40,INK,ONE);
-    box(dc,30,70,w-60,1,RULE,0);
-    label(dc,large,L"Расшифровки",30,86,285,45,INK,ONE);
-    box(dc,30,144,w-60,85,activity?ROSE:TINT,15);
-    if (!activity) stats(dc,w);
-    else {
-        label(dc,bold,headline,49,152,w-98,26,RED,ONE);
-        label(dc,normal,snippet,49,178,w-98,39,INK,DT_WORDBREAK|DT_END_ELLIPSIS);
-    }
-    art(dc,IDI_HISTORY,29,249,28);
-    label(dc,bold,L"История",63,246,86,35,INK,ONE);
-    box(dc,150,246,w-330,36,RULE,9);
-    box(dc,151,247,w-332,34,TINT,8);
-    label(dc,glyph,L"\uE721",162,245,20,36,SUB,CENTER);
-    box(dc,30,295,w-60,1,RULE,0);
+    banner(dc,w);
+    stats(dc,w);
+    label(dc,large,L"Расшифровки",30,258,180,40,INK,ONE);
+    box(dc,213,258,w-424,40,RULE,11);
+    box(dc,214,259,w-426,38,TINT,10);
+    label(dc,glyph,L"\uE721",225,259,20,38,SUB,CENTER);
+    box(dc,30,313,w-60,1,RULE,0);
     if (SendMessage(list,LB_GETCOUNT,0,0)==0) {
-        int y=296+(r.bottom-345)/2;
+        int y=314+(r.bottom-363)/2;
         art(dc,IDI_SPEECH,w/2-36,y-84,72);
         BOOL searching=GetWindowTextLength(filter)>0;
         BOOL off=(config.options & NO_HISTORY)!=0;
@@ -194,8 +250,8 @@ static void paint(HWND h,HDC dc) {
     else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls",
         config.options & QUIET_MODE ? L"Скрытый режим" : config.enabled ? L"Превью включено":L"Превью выключено",
         editor.enabled?L"ASR + LLM":L"ASR",config.model);
-    label(dc,small,info,47,r.bottom-46,w-265,46,save_error?RED:SUB,ONE);
-    label(dc,small,config.options&NO_HISTORY?L"Сохранение отключено":L"Локально   ·   до 200 записей",w-239,r.bottom-46,209,46,SUB,ONE|DT_RIGHT);
+    label(dc,small,info,47,r.bottom-46,w-210,46,save_error?RED:SUB,ONE);
+
 }
 
 static void row(DRAWITEMSTRUCT *d) {
@@ -206,16 +262,18 @@ static void row(DRAWITEMSTRUCT *d) {
     BOOL chosen=d->itemState&ODS_SELECTED;
     int x=r.left+8,y=r.top,w=r.right-x;
     draw_box(dc,r,chosen?TINT:PAPER,0);
-    box(dc,x,y+19,4,40,e->file?RGB(98,92,181):RED,2);
+    box(dc,x,y+18,42,42,chosen?PAPER:ROSE,14);
+    art(dc,e->file?IDI_FOLDER:IDI_MIC,x+8,y+26,26);
     WCHAR meta[160],elapsed[40];
     format_time(elapsed,e->seconds);
     SYSTEMTIME t=e->time;
-    swprintf(meta,COUNT(meta),L"%02u.%02u.%04u    %02u:%02u      /      %ls      /      %ls      /      Слов  %lu",
+    swprintf(meta,COUNT(meta),L"%02u.%02u.%04u в %02u:%02u    ·    %ls    ·    %ls    ·    Слов %lu",
         t.wDay,t.wMonth,t.wYear,t.wHour,t.wMinute,e->file?L"Файл":L"Диктовка",elapsed,e->words);
-    label(dc,small,meta,x+19,y+10,w-153,23,SUB,ONE);
-    label(dc,normal,e->snippet,x+19,y+33,w-153,33,INK,ONE);
-    art(dc,IDI_COPY,r.right-125,y+27,24);
-    label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-101,y+20,99,38,RED,CENTER);
+    label(dc,normal,e->snippet,x+58,y+10,w-192,30,INK,ONE);
+    label(dc,small,meta,x+58,y+39,w-192,24,SUB,ONE);
+    box(dc,r.right-123,y+21,120,36,chosen?PAPER:TINT,10);
+    art(dc,IDI_COPY,r.right-116,y+28,22);
+    label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-94,y+20,90,38,RED,CENTER);
     box(dc,x,y+77,w,1,RULE,0);
 }
 
@@ -301,6 +359,7 @@ static void open_entry(int row_index) {
 
 static LRESULT CALLBACK list_input(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     (void)id; (void)data;
+    if (msg==WM_SETCURSOR) { SetCursor(LoadCursor(NULL,IDC_HAND)); return TRUE; }
     if (msg==WM_LBUTTONUP) {
         DWORD item=(DWORD)SendMessage(h,LB_ITEMFROMPOINT,0,lp);
         LRESULT r=DefSubclassProc(h,msg,wp,lp);
@@ -325,16 +384,17 @@ static LRESULT CALLBACK list_input(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR 
 static void button(HWND h,int id,const WCHAR *s) {
     HWND b=CreateWindow(L"BUTTON",s,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
                         0,0,1,1,h,(HMENU)(INT_PTR)id,GetModuleHandle(NULL),NULL);
+    SetWindowSubclass(b,hover_button,52,0);
     SendMessage(b,WM_SETFONT,(WPARAM)bold,FALSE);
 }
 static void layout(HWND h,int w,int height) {
-    MoveWindow(GetDlgItem(h,SETTINGS),w-182,15,152,42,TRUE);
-    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-426,17,234,36,TRUE);
-    MoveWindow(GetDlgItem(h,RECORD),w-195,88,165,42,TRUE);
-    MoveWindow(GetDlgItem(h,FILE_BUTTON),w-385,88,178,42,TRUE);
-    MoveWindow(GetDlgItem(h,CLEAR),w-168,246,138,36,TRUE);
-    MoveWindow(filter,192,253,w-387,23,TRUE);
-    MoveWindow(list,30,296,w-60,height-345,TRUE);
+    MoveWindow(GetDlgItem(h,SETTINGS),w-175,16,147,40,TRUE);
+    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-403,16,216,40,TRUE);
+    MoveWindow(GetDlgItem(h,RECORD),w-225,103,170,48,TRUE);
+    MoveWindow(GetDlgItem(h,FILE_BUTTON),w-198,258,170,40,TRUE);
+    MoveWindow(GetDlgItem(h,CLEAR),w-161,height-42,133,36,TRUE);
+    MoveWindow(filter,254,267,w-479,23,TRUE);
+    MoveWindow(list,30,314,w-60,height-363,TRUE);
 }
 
 static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
@@ -364,6 +424,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         if (wp!=SIZE_MINIMIZED) layout(h,LOWORD(lp),HIWORD(lp));
         return 0;
     case WM_COMMAND:
+        if (LOWORD(wp)!=FILTER && HIWORD(wp)!=BN_CLICKED) return 0;
         switch (LOWORD(wp)) {
         case SETTINGS: send_command(5); break;
         case HOTKEY_BUTTON: if (settings_dialog) choose_key(settings_dialog); else choose_key(h); break;
@@ -402,15 +463,22 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         HDC dc=BeginPaint(h,&ps);
         RECT r; GetClientRect(h,&r);
         HDC buf=CreateCompatibleDC(dc);
-        HBITMAP image=CreateCompatibleBitmap(dc,r.right,r.bottom);
+        HBITMAP image=CreateCompatibleBitmap(dc,r.right,ps.rcPaint.bottom);
         HGDIOBJ old=SelectObject(buf,image);
-        paint(h,buf);
-        BitBlt(dc,0,0,r.right,r.bottom,buf,0,0,SRCCOPY);
+        if (ps.rcPaint.top>=76 && ps.rcPaint.bottom<=178) banner(buf,r.right);
+        else paint(h,buf);
+        BitBlt(dc,0,ps.rcPaint.top,r.right,ps.rcPaint.bottom-ps.rcPaint.top,buf,0,ps.rcPaint.top,SRCCOPY);
         SelectObject(buf,old); DeleteObject(image); DeleteDC(buf);
         EndPaint(h,&ps);
         return 0;
     }
-    case WM_MOUSEWHEEL: if (IsWindowVisible(list)) return SendMessage(list,msg,wp,lp); break;
+    case WM_MOUSEWHEEL:
+        if (IsWindowVisible(list)) {
+            int top=(int)SendMessage(list,LB_GETTOPINDEX,0,0);
+            int count=(int)SendMessage(list,LB_GETCOUNT,0,0);
+            SendMessage(list,LB_SETTOPINDEX,max(0,min(count-1,top-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA*3)),0);
+        }
+        return 0;
     case WM_CLOSE: if (viewer) DestroyWindow(viewer); ShowWindow(h,SW_HIDE); return 0;
     case WM_TIMECHANGE: InvalidateRect(h,NULL,FALSE); break;
     }
@@ -421,11 +489,36 @@ BOOL home_message(MSG *msg) {
     if (viewer && IsDialogMessage(viewer,msg)) return TRUE;
     if (!home || !IsWindowVisible(home) || !IsChild(home,msg->hwnd)) return FALSE;
     if (msg->hwnd==list && msg->message==WM_KEYDOWN && msg->wParam==VK_RETURN) return FALSE;
-    return IsDialogMessage(home,msg);
+    return msg->message==WM_KEYDOWN && msg->wParam==VK_TAB && IsDialogMessage(home,msg);
+}
+
+static void invalidate_banner(void) {
+    if (!home) return;
+    RECT r; GetClientRect(home,&r);
+    r.top=76; r.bottom=178;
+    InvalidateRect(home,&r,FALSE);
+}
+
+void home_level(void) {
+    DWORD elapsed=audio_ms()/1000;
+    if (elapsed!=meter_seconds) {
+        meter_seconds=elapsed;
+        if (activity==1 && home && IsWindowVisible(home) && !IsIconic(home)) invalidate_banner();
+    }
+}
+
+static void action_label(void) {
+    const WCHAR *text=activity==1?L"Завершить":activity==2?L"Отменить":*config.url?L"Диктовать":L"Настроить ASR";
+    WCHAR current[80];
+    GetDlgItemText(home,RECORD,current,COUNT(current));
+    if (wcscmp(current,text)) SetDlgItemText(home,RECORD,text);
 }
 
 void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
+    int previous=activity;
     activity=mode==1 || mode==2?mode:0;
+    failed=mode==3;
+    if (activity==1 && previous!=1) meter_seconds=0;
     if (title!=headline) swprintf(headline,COUNT(headline),L"%.190ls",title);
     if (body!=snippet) {
         size_t n=wcslen(body);
@@ -434,15 +527,18 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
         swprintf(snippet,COUNT(snippet),L"%ls%ls",tail!=body?L"…":L"",tail);
     }
     if (!home) return;
-    SetWindowText(GetDlgItem(home,RECORD),activity==1?L"Завершить":activity==2?L"Отменить":L"Диктовать");
-    EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
-    int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON};
-    for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
-    InvalidateRect(home,NULL,FALSE);
+    if (previous!=activity) {
+        action_label();
+        EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
+        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON};
+        for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
+    }
+    invalidate_banner();
 }
 
 void home_update(void) {
     if (!home) return;
+    action_label();
     SetWindowText(GetDlgItem(home,HOTKEY_BUTTON),shortcut_label);
     EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
     refresh_list();
@@ -478,5 +574,6 @@ BOOL show_home(void) {
 void home_close(void) {
     if (home) DestroyWindow(home);
     if (mark) DestroyIcon(mark);
+    for (int i=0;i<8;i++) if (icons[i]) DestroyIcon(icons[i]);
     DeleteObject(small); DeleteObject(normal); DeleteObject(bold); DeleteObject(large); DeleteObject(number); DeleteObject(glyph);
 }

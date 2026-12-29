@@ -42,28 +42,97 @@ void select_target(void) {
         (GetWindowLongPtr(target_focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY))) target_focus=NULL;
 }
 
-int ow_start(void) {
-    if (mic || final_busy()) return 0;
+static const WCHAR prefs[]=L"Software\\BloodASR";
+static WCHAR selected_device[MAXPNAMELEN];
+static MMRESULT capture_error;
+
+void load_microphone(void) {
+    DWORD bytes=sizeof selected_device;
+    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"InputDevice",RRF_RT_REG_SZ,NULL,selected_device,&bytes)!=ERROR_SUCCESS)
+        selected_device[0]=0;
+}
+
+void list_microphones(HWND dlg) {
+    HWND choices=GetDlgItem(dlg,420);
+    SendMessage(choices,CB_RESETCONTENT,0,0);
+    SendMessage(choices,CB_ADDSTRING,0,(LPARAM)L"Микрофон Windows по умолчанию");
+    int selected=0;
+    for (UINT i=0;i<waveInGetNumDevs();i++) {
+        WAVEINCAPSW caps={0};
+        if (waveInGetDevCapsW(i,&caps,sizeof caps)) continue;
+        int pos=(int)SendMessage(choices,CB_ADDSTRING,0,(LPARAM)caps.szPname);
+        if (!wcscmp(selected_device,caps.szPname)) selected=pos;
+    }
+    SendMessage(choices,CB_SETCURSEL,selected,0);
+}
+
+static void choice(HWND dlg,WCHAR *name) {
+    name[0]=0;
+    if (SendDlgItemMessage(dlg,420,CB_GETCURSEL,0,0)>0)
+        GetDlgItemText(dlg,420,name,MAXPNAMELEN);
+}
+
+BOOL save_microphone(HWND dlg) {
+    WCHAR name[MAXPNAMELEN];
+    choice(dlg,name);
+    if (!wcscmp(name,selected_device)) return TRUE;
+    if (RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"InputDevice",REG_SZ,name,(DWORD)(wcslen(name)+1)*sizeof(WCHAR))!=ERROR_SUCCESS)
+        return FALSE;
+    wcscpy(selected_device,name);
+    return TRUE;
+}
+
+void microphone_failure(WCHAR *out,size_t cap) {
+    const WCHAR *note=capture_error==MMSYSERR_BADDEVICEID?L"Микрофон отключён. Выберите другой в настройках.":
+        capture_error==MMSYSERR_ALLOCATED?L"Микрофон занят другим приложением.":
+        capture_error==WAVERR_BADFORMAT?L"Микрофон не поддерживает формат записи 16 кГц. Выберите другой вход.":
+        L"Нет доступа к микрофону. Проверьте устройство и разрешения Windows.";
+    swprintf(out,cap,L"%ls  (WinMM %u)",note,capture_error);
+}
+
+static int start_device(const WCHAR *name) {
+    if (mic || final_busy()) { capture_error=MMSYSERR_ALLOCATED; return 0; }
     recorded=0; level=0;
-    select_target();
+    UINT device=WAVE_MAPPER;
+    if (*name) {
+        for (UINT i=0;i<waveInGetNumDevs();i++) {
+            WAVEINCAPSW caps={0};
+            if (!waveInGetDevCapsW(i,&caps,sizeof caps) && !wcscmp(name,caps.szPname)) { device=i; break; }
+        }
+        if (device==WAVE_MAPPER) { capture_error=MMSYSERR_BADDEVICEID; return 0; }
+    }
     WAVEFORMATEX fmt = {WAVE_FORMAT_PCM, 1, 16000, 32000, 2, 16, 0};
-    if (waveInOpen(&mic, WAVE_MAPPER, &fmt, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-        mic = NULL;
-        return 0;
+    capture_error=waveInOpen(&mic, device, &fmt, 0, 0, CALLBACK_NULL);
+    if (capture_error!=MMSYSERR_NOERROR) { mic=NULL; return 0; }
+    first=0;
+    memset(blocks,0,sizeof blocks);
+    for (size_t n=0;n<COUNT(blocks);n++) {
+        WAVEHDR *h=blocks+n;
+        h->lpData=frames[n];
+        h->dwBufferLength=sizeof frames[n];
+        capture_error=waveInPrepareHeader(mic,h,sizeof *h);
+        if (capture_error) goto error;
+        capture_error=waveInAddBuffer(mic,h,sizeof *h);
+        if (capture_error) goto error;
     }
-    first = 0;
-    memset(blocks, 0, sizeof blocks);
-    for (size_t n=0; n<COUNT(blocks); ++n) {
-        WAVEHDR *h = blocks + n;
-        h->lpData = frames[n];
-        h->dwBufferLength = sizeof frames[n];
-        if (waveInPrepareHeader(mic, h, sizeof *h) || waveInAddBuffer(mic, h, sizeof *h)) goto error;
-    }
-    last_frame = GetTickCount64();
-    if (!waveInStart(mic)) return 1;
+    last_frame=GetTickCount64();
+    capture_error=waveInStart(mic);
+    if (!capture_error) return 1;
 error:
     stop_capture();
     return 0;
+}
+
+int ow_start(void) {
+    select_target();
+    int ok=start_device(selected_device);
+    trace_stage("mic.winmm",capture_error);
+    return ok;
+}
+int test_microphone(HWND dlg) {
+    WCHAR name[MAXPNAMELEN];
+    choice(dlg,name);
+    return start_device(name);
 }
 
 int ow_capture(int stop, uint8_t *out, size_t cap) {
@@ -92,7 +161,7 @@ int ow_capture(int stop, uint8_t *out, size_t cap) {
         }
         level=max(level*3/4,min(100,peak/100));
     }
-    if (stop) stop_capture();
+    if (stop) { trace_stage("audio.ms",audio_ms()); stop_capture(); }
     else if (GetTickCount64() - last_frame > 4000) return -1;
     return (int)bytes;
 }

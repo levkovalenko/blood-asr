@@ -38,6 +38,7 @@ fn begin() -> Session needs { Desktop } {
         Desktop.status(3, "Проверьте модель и язык в настройках")
         return Session {}
     }
+    Desktop.status(8, "Включаю микрофон…")
     if Desktop.start() == 0 {
         Desktop.status(3, "Микрофон недоступен. Проверьте разрешение на запись")
         return Session {}
@@ -159,6 +160,10 @@ fn commit_text(mut s: Session, mut history: History, text: str, warning: str) ne
 
 fn failure(stage: str, code: i32) -> str {
     if code == 200 { return "$stage · нет пригодного текста" }
+    if code == 401 || code == 403 { return "$stage · HTTP $code · проверьте ключ и доступ" }
+    if code == 404 { return "$stage · HTTP 404 · проверьте URL и имя модели на сервере" }
+    if code == 400 || code == 422 { return "$stage · HTTP $code · проверьте модель, язык и формат запроса" }
+    if code == 429 { return "$stage · HTTP 429 · сервер ограничил частоту запросов" }
     if code > 0 { return "$stage · HTTP $code" }
     "$stage · ошибка сети или тайм-аут"
 }

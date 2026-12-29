@@ -40,6 +40,23 @@ static void startup_status(const char *stage, DWORD code) {
     CloseHandle(f);
 }
 
+// UI thread only. Fixed event names and numbers, never request or response data.
+void trace_stage(const char *event,DWORD value) {
+    WCHAR path[MAX_PATH];
+    DWORD n=GetEnvironmentVariable(L"LOCALAPPDATA",path,COUNT(path));
+    if (!n || n+COUNT(L"\\BloodASR\\dictation.log")>COUNT(path)) return;
+    wcscat(path,L"\\BloodASR\\dictation.log");
+    HANDLE f=CreateFile(path,GENERIC_WRITE,FILE_SHARE_READ,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (f==INVALID_HANDLE_VALUE) return;
+    if (!strcmp(event,"start") || GetFileSize(f,NULL)>8192) SetEndOfFile(f);
+    else SetFilePointer(f,0,NULL,FILE_END);
+    char line[96];
+    int count=snprintf(line,sizeof line,"%lu %s=%lu\r\n",GetTickCount(),event,value);
+    DWORD written;
+    if (count>0 && count<(int)sizeof line) WriteFile(f,line,(DWORD)count,&written,NULL);
+    CloseHandle(f);
+}
+
 void startup_error(const WCHAR *message, const char *stage, DWORD code) {
     startup_status(stage, code);
     WCHAR text[500];
@@ -112,51 +129,96 @@ static void keep_tail(const WCHAR *s) {
     for (WCHAR *p=words_live; *p; p++) if (*p<32) *p=L' ';
 }
 
+static HDC overlay_dc;
+static HBITMAP overlay_bitmap;
+static HGDIOBJ overlay_previous;
+static int surface_w,surface_h;
+static int hover_action;
+static BOOL overlay_dirty=TRUE;
+static BOOL no_signal;
+static ULONGLONG audio_seen;
+static BOOL opening_mic;
+
+static void discard_surface(void) {
+    if (!overlay_dc) return;
+    SelectObject(overlay_dc,overlay_previous);
+    DeleteObject(overlay_bitmap);
+    DeleteDC(overlay_dc);
+    overlay_dc=NULL;
+}
+
+static int panel_hit(HWND h,LPARAM lp) {
+    RECT r; GetClientRect(h,&r);
+    int x=(short)LOWORD(lp),y=(short)HIWORD(lp);
+    if (y<8 || y>45) return 0;
+    if (x>=r.right-49 && x<=r.right-8) return 2;
+    if (tone==1 && x>=r.right-142 && x<r.right-52) return 1;
+    return 0;
+}
 static void paint_overlay(HWND h) {
     PAINTSTRUCT ps;
     HDC dc=BeginPaint(h,&ps);
     RECT r; GetClientRect(h,&r);
-    HDC mem=CreateCompatibleDC(dc);
-    HBITMAP image=CreateCompatibleBitmap(dc,r.right,r.bottom);
-    HGDIOBJ old=SelectObject(mem,image);
-    draw_box(mem,r,RGB(42,8,25),0);
-    COLORREF accent=tone==1?RGB(255,87,117):tone==3?RGB(255,174,117):tone==2?RGB(214,191,255):RGB(101,221,177);
+    if (r.right<=1 || r.bottom<=1) { EndPaint(h,&ps); return; }
+    if (!overlay_dc || surface_w!=r.right || surface_h!=r.bottom) {
+        discard_surface();
+        overlay_dc=CreateCompatibleDC(dc);
+        overlay_bitmap=CreateCompatibleBitmap(dc,r.right,r.bottom);
+        overlay_previous=SelectObject(overlay_dc,overlay_bitmap);
+        surface_w=r.right; surface_h=r.bottom;
+        overlay_dirty=TRUE;
+    }
+    HDC mem=overlay_dc;
+    COLORREF base=RGB(32,26,34), white=RGB(255,251,249);
+    COLORREF accent=tone==1?RGB(255,107,130):tone==3?RGB(255,185,127):tone==2?RGB(212,197,255):RGB(111,227,185);
+    draw_box(mem,(RECT){0,0,r.right,49},base,0);
     WCHAR top[360];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
-        swprintf(top,COUNT(top),L"Запись  %02lu:%02lu   ·   %ls",t/60,t%60,caption);
+        swprintf(top,COUNT(top),L"%02lu:%02lu     %ls",t/60,t%60,no_signal?L"Нет сигнала · проверьте микрофон":caption);
     } else swprintf(top,COUNT(top),L"%.320ls",caption);
-    if (live) DrawIconEx(mem,14,13,live,28,28,0,NULL,DI_NORMAL);
     for (int i=0;i<11;i++) {
         int amp=tone==1 ? min(13,2+levels[i+4]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
         amp=max(2,amp);
-        int x=47+i*5;
+        int x=22+i*5;
         draw_box(mem,(RECT){x,27-amp,x+3,27+amp},accent,2);
     }
-    draw_label(mem,subfont,top,(RECT){108,8,r.right-16,45},accent,DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER);
-    RECT body={20,48,r.right-20,r.bottom-12};
-    const WCHAR *s=words_live;
-    SelectObject(mem,font);
-    // Find the longest tail which fits. Bound layout work during continuous recording.
-    size_t left=0,right=wcslen(s);
-    while (left<right) {
-        size_t mid=(left+right)/2;
-        RECT test=body;
-        DrawText(mem,s+mid,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
-        if (test.bottom<=body.bottom && test.right<=body.right) right=mid;
-        else left=mid+1;
+    UINT line=DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX;
+    draw_label(mem,subfont,top,(RECT){91,6,r.right-(tone==1?148:50),46},accent,line);
+    if (tone==1) {
+        RECT stop={r.right-139,9,r.right-56,43};
+        draw_box(mem,stop,hover_action==1?RGB(236,57,90):RGB(191,31,66),10);
+        draw_label(mem,subfont,L"Стоп",stop,white,line|DT_CENTER);
     }
-    if (left) {
-        size_t skip=0;
-        while (skip<16 && s[left+skip] && s[left+skip]!=L' ') skip++;
-        if (skip<16 && s[left+skip]) left+=skip+1;
+    RECT close={r.right-46,9,r.right-12,43};
+    if (hover_action==2) draw_box(mem,close,RGB(94,71,86),10);
+    draw_label(mem,font,L"×",close,white,line|DT_CENTER);
+    if (overlay_dirty) {
+        draw_box(mem,(RECT){0,49,r.right,r.bottom},base,0);
+        RECT body={22,51,r.right-22,r.bottom-12};
+        const WCHAR *s=words_live;
+        HGDIOBJ prev=SelectObject(mem,font);
+        size_t left=0,right=wcslen(s);
+        while (left<right) {
+            size_t mid=(left+right)/2;
+            RECT test=body;
+            DrawText(mem,s+mid,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+            if (test.bottom<=body.bottom && test.right<=body.right) right=mid;
+            else left=mid+1;
+        }
+        if (left) {
+            size_t skip=0;
+            while (skip<16 && s[left+skip] && s[left+skip]!=L' ') skip++;
+            if (skip<16 && s[left+skip]) left+=skip+1;
+        }
+        s+=left;
+        if (IS_LOW_SURROGATE(*s)) s++;
+        draw_label(mem,font,s,body,white,DT_WORDBREAK|DT_END_ELLIPSIS);
+        SelectObject(mem,prev);
+        overlay_dirty=FALSE;
     }
-    s+=left;
-    if (IS_LOW_SURROGATE(*s)) s++;
-    draw_label(mem,font,s,body,RGB(255,248,234),DT_WORDBREAK|DT_END_ELLIPSIS);
-    BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);
-    SelectObject(mem,old);
-    DeleteObject(image); DeleteDC(mem);
+    RECT p=ps.rcPaint;
+    BitBlt(dc,p.left,p.top,p.right-p.left,p.bottom-p.top,mem,p.left,p.top,SRCCOPY);
     EndPaint(h,&ps);
 }
 
@@ -172,7 +234,13 @@ static void tick_overlay(void) {
         levels[14]=audio_level();
     }
     ticks=(ticks+1)%120;
-    InvalidateRect(window,NULL,FALSE);
+    if (tone==1) {
+        if (audio_level()>1) audio_seen=GetTickCount64();
+        no_signal=GetTickCount64()-audio_seen>2300;
+        home_level();
+    }
+    RECT header={0,0,660,49};
+    InvalidateRect(window,&header,FALSE);
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
@@ -187,12 +255,31 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (l == WM_LBUTTONUP) send_command(OPEN_HOME);
         return 0;
     case WM_TIMER:
-        if (w == HIDE) { KillTimer(h,HIDE); ShowWindow(h,SW_HIDE); update_tooltip(); }
+        if (w == HIDE && tone>2) { KillTimer(h,HIDE); ShowWindow(h,SW_HIDE); update_tooltip(); }
         if (w == 43) tick_overlay();
         return 0;
     case WM_CLOSE: PostQuitMessage(0); return 0;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-    case WM_NCHITTEST: return HTTRANSPARENT;
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEMOVE: {
+        int hit=panel_hit(h,l);
+        if (hit!=hover_action) {
+            hover_action=hit;
+            TRACKMOUSEEVENT track={sizeof track,TME_LEAVE,h,0};
+            TrackMouseEvent(&track);
+            InvalidateRect(h,NULL,FALSE);
+        }
+        SetCursor(LoadCursor(NULL,hit?IDC_HAND:IDC_ARROW));
+        return 0;
+    }
+    case WM_MOUSELEAVE: hover_action=0; InvalidateRect(h,NULL,FALSE); return 0;
+    case WM_LBUTTONUP:
+        if (panel_hit(h,l)==1) send_command(1);
+        else if (panel_hit(h,l)==2) {
+            if (tone<=2 && phase) send_command(3);
+            else { ShowWindow(h,SW_HIDE); KillTimer(h,HIDE); }
+        }
+        return 0;
     case WM_PAINT: paint_overlay(h); return 0;
     }
     return DefWindowProc(h, msg, w, l);
@@ -215,16 +302,32 @@ void ow_status(int mode,const char *text,size_t len) {
     WCHAR *msg=wide(text,len,&n);
     if (!msg) return;
     if (mode==6) { keep_tail(msg); has_preview=TRUE; free(msg); return; }
-    if (mode==1) {
+    if (mode==3 && opening_mic) {
+        WCHAR reason[256];
+        microphone_failure(reason,COUNT(reason));
+        free(msg);
+        msg=_wcsdup(reason);
+        if (!msg) return;
+    }
+    opening_mic=mode==8;
+    if (mode==8) {
+        recorded_text=has_preview=FALSE;
+        no_signal=FALSE;
+        wcscpy(caption,L"Запись");
+        wcscpy(words_live,L"Включаю микрофон…");
+        mode=2;
+    } else if (mode==1) {
+        audio_seen=GetTickCount64();
+        no_signal=FALSE;
         has_preview=FALSE;
         recorded_text=FALSE;
         ZeroMemory(levels,sizeof levels);
-        swprintf(caption,COUNT(caption),L"%.95ls  —  завершить",shortcut_label);
+        swprintf(caption,COUNT(caption),L"Запись   ·   %.95ls",shortcut_label);
         wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
     } else if (mode==5) {
         keep_tail(msg);
         has_preview=TRUE;
-        swprintf(caption,COUNT(caption),L"Черновик   ·   Стоп  %.95ls",shortcut_label);
+        swprintf(caption,COUNT(caption),L"Черновик   ·   %.95ls",shortcut_label);
         mode=1;
     } else if (mode==7) {
         swprintf(caption,COUNT(caption),L"%.180ls",msg);
@@ -239,25 +342,49 @@ void ow_status(int mode,const char *text,size_t len) {
         }
         if (mode>=3) recorded_text=FALSE;
     }
+    // A warning after delivery may have private text in the body.
+    BOOL mask_body=mode==3 && (config.options&QUIET_MODE) && wcscmp(caption,L"BloodASR    ·    Внимание");
     free(msg);
+    int previous_tone=tone;
     tone=mode;
-    KillTimer(window,HIDE); KillTimer(window,43);
-    icon.hIcon=mode==1 && live ? live:standby;
+    KillTimer(window,HIDE);
+    BOOL error=mode==3;
+    BOOL quiet=!!(config.options&QUIET_MODE);
+    if (previous_tone!=tone || tone!=1) {
+        icon.hIcon=tone==1 && live ? live:standby;
+        swprintf(icon.szTip,COUNT(icon.szTip),L"%.120ls",tone==1?L"Идёт запись":tone==2?caption:shortcut_label);
+        Shell_NotifyIcon(NIM_MODIFY,&icon);
+    }
     home_activity(mode,caption,words_live);
-    swprintf(icon.szTip,COUNT(icon.szTip),L"%.120ls",mode==1?L"Запись · диктовка":mode==2?caption:shortcut_label);
-    Shell_NotifyIcon(NIM_MODIFY,&icon);
-    if (config.options&QUIET_MODE) { ShowWindow(window,SW_HIDE); return; }
-    MONITORINFO mon={0};
-    mon.cbSize=sizeof mon;
-    GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
-    RECT work=mon.rcWork;
-    int width=min(660,work.right-work.left-20),height=138;
-    SetWindowPos(window,HWND_TOPMOST,(work.left+work.right-width)/2,work.bottom-height-28,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    HRGN shape=CreateRoundRectRgn(0,0,width+1,height+1,36,36);
-    if (shape && !SetWindowRgn(window,shape,TRUE)) DeleteObject(shape);
-    tick_overlay();
-    if (mode<=2) SetTimer(window,43,95,NULL);
-    else SetTimer(window,HIDE,mode==3?5200:3000,NULL);
+    if (quiet && !error) {
+        KillTimer(window,43);
+        ShowWindow(window,SW_HIDE);
+        return;
+    }
+    // Never present private transcript content over other windows in quiet mode.
+    if (mask_body) wcscpy(words_live,L"Откройте BloodASR для проверки настроек.");
+    if (!IsWindowVisible(window)) {
+        MONITORINFO mon={0};
+        mon.cbSize=sizeof mon;
+        GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
+        RECT work=mon.rcWork;
+        int width=min(640,work.right-work.left-20),height=138;
+        if (width!=surface_w || height!=surface_h) {
+            HRGN shape=CreateRoundRectRgn(0,0,width+1,height+1,36,36);
+            if (shape && !SetWindowRgn(window,shape,FALSE)) DeleteObject(shape);
+        }
+        SetWindowPos(window,HWND_TOPMOST,(work.left+work.right-width)/2,work.bottom-height-28,width,height,
+                     SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOOWNERZORDER);
+    }
+    overlay_dirty=TRUE;
+    InvalidateRect(window,NULL,FALSE);
+    UpdateWindow(window);
+    if (mode<=2) {
+        if (previous_tone!=mode) SetTimer(window,43,90,NULL);
+    } else {
+        KillTimer(window,43);
+        SetTimer(window,HIDE,error?7000:2300,NULL);
+    }
 }
 
 int ow_settings(void) {
@@ -310,12 +437,14 @@ int ow_open(void) {
         startup_error(L"Не удалось зарегистрировать класс окна.", "register-window", GetLastError());
         return 0;
     }
-    window = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+    window = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
         wc.lpszClassName, TITLE, WS_POPUP, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
     if (!window) {
         startup_error(L"Не удалось создать окно приложения.", "create-window", GetLastError());
         return 0;
     }
+    SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+    load_microphone();
     init_shortcut(window);
     font=make_font(19,FW_NORMAL);
     subfont=make_font(15,FW_SEMIBOLD);
@@ -363,6 +492,7 @@ int ow_next(int next_phase) {
         }
         phase = next_phase;
     }
+    static DWORD last_toggle;
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
         if (settings_dialog && msg.hwnd == settings_dialog && msg.message == WM_TIMER &&
@@ -372,7 +502,15 @@ int ow_next(int next_phase) {
         if (msg.hwnd == window) {
             if ((msg.message == WM_HOTKEY && is_shortcut(msg.wParam)) ||
                 (msg.message == ACTION && msg.wParam == 1)) {
-                if (!phase && (settings_dialog || !*config.url)) { ow_settings(); continue; }
+                if (msg.message==WM_HOTKEY && last_toggle && (DWORD)(msg.time-last_toggle)<320) continue;
+                if (msg.message==WM_HOTKEY) last_toggle=msg.time;
+                if (!phase) trace_stage("start",msg.message==WM_HOTKEY?1:2);
+                if (!phase && (settings_dialog || !*config.url)) {
+                    trace_stage("settings.required",settings_dialog?1:2);
+                    ow_settings();
+                    if (settings_dialog) SetDlgItemText(settings_dialog,410,L"Сохраните настройки или закройте окно перед диктовкой.");
+                    continue;
+                }
                 if (!phase && final_busy()) {
                     const char wait[] = "Завершается предыдущий запрос. Повторите через несколько секунд";
                     ow_status(3, wait, sizeof wait - 1);
@@ -462,6 +600,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
                 if (SendInput(4,keys,sizeof(INPUT))==4) result=1;
             }
         }
+        trace_stage("delivery",(DWORD)result);
         history_notice(history_add(value,max(1u,(audio_ms()+500)/1000),FALSE));
     }
     free(value);
@@ -479,6 +618,7 @@ void ow_close(void) {
     home_close();
     DeleteObject(subfont);
     DestroyWindow(window);
+    discard_surface();
     DeleteObject(font);
     CloseHandle(singleton);
     SecureZeroMemory(&config, sizeof config);

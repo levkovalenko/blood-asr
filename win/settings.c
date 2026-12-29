@@ -135,6 +135,7 @@ static BOOL save(HWND dlg) {
         write_one(editor_id, &editor);
         warning = L"Не удалось изменить автозапуск. Проверьте права и длину пути к приложению.";
     } else {
+        if (!save_microphone(dlg)) MessageBox(dlg,L"Не удалось сохранить выбор микрофона.",TITLE,MB_ICONWARNING);
         config = a;
         editor = b;
         ok = TRUE;
@@ -215,10 +216,60 @@ void ow_models(int code, const char *names, size_t len) {
     SendMessage(combo, CB_SHOWDROPDOWN, TRUE, 0);
 }
 
+static BOOL testing;
+static int max_level;
+static DWORD started;
+
+static void end_test(HWND dlg) {
+    if (!testing) return;
+    KillTimer(dlg,26);
+    stop_capture();
+    testing=FALSE;
+    EnableWindow(GetDlgItem(dlg,420),TRUE);
+    SendDlgItemMessage(dlg,422,PBM_SETPOS,0,0);
+    SetDlgItemText(dlg,421,L"Проверить микрофон");
+    SetDlgItemText(dlg,410,max_level>1 ? L"Сигнал есть. Можно диктовать." :
+        L"Тишина. Выберите другой микрофон или проверьте уровень входа Windows.");
+}
+
+static void test_level(HWND dlg) {
+    if (testing) { end_test(dlg); return; }
+    if (!test_microphone(dlg)) {
+        WCHAR msg[256];
+        microphone_failure(msg,COUNT(msg));
+        SetDlgItemText(dlg,410,msg);
+        return;
+    }
+    testing=TRUE;
+    max_level=0;
+    started=GetTickCount();
+    EnableWindow(GetDlgItem(dlg,420),FALSE);
+    SetDlgItemText(dlg,410,L"Скажите пару слов. Проверка завершится через 5 секунд.");
+    SetDlgItemText(dlg,421,L"Остановить");
+    SetTimer(dlg,26,60,NULL);
+}
+
+static void check_level(HWND dlg) {
+    if (!testing) return;
+    uint8_t frames[25600];
+    int bytes=ow_capture(0,frames,sizeof frames);
+    SecureZeroMemory(frames,sizeof frames);
+    if (bytes<0) {
+        end_test(dlg);
+        SetDlgItemText(dlg,410,L"Микрофон не передаёт звук. Выберите другое устройство.");
+        return;
+    }
+    int input=audio_level();
+    max_level=max(max_level,input);
+    SendDlgItemMessage(dlg,422,PBM_SETPOS,input,0);
+    if (GetTickCount()-started>=5000) end_test(dlg);
+}
+
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg == WM_INITDIALOG) {
         style_dialog(dlg);
+        list_microphones(dlg);
         SetDlgItemText(dlg,405,shortcut_label);
         CheckDlgButton(dlg,403,!(config.options & NO_HISTORY));
         EnableWindow(GetDlgItem(dlg,206),!(config.options & QUIET_MODE));
@@ -238,9 +289,12 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         return (INT_PTR)GetStockObject(WHITE_BRUSH);
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK); return TRUE; }
+    if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
-        if (id==405) choose_key(dlg);
+        if (id==421 && HIWORD(w)==BN_CLICKED) { test_level(dlg); return TRUE; }
+        if (id==405 && HIWORD(w)==BN_CLICKED) choose_key(dlg);
+        if (id==IDOK || id==IDCANCEL) end_test(dlg);
         if (id==402) EnableWindow(GetDlgItem(dlg,206),!IsDlgButtonChecked(dlg,402));
         if ((id == 201 || id == 301) && HIWORD(w) == EN_CHANGE)
             CheckDlgButton(dlg, id+7, BST_UNCHECKED);
@@ -253,7 +307,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if (id == IDCANCEL || (id == IDOK && save(dlg))) DestroyWindow(dlg);
     }
     if (msg == WM_CLOSE) { DestroyWindow(dlg); return TRUE; }
-    if (msg == WM_DESTROY) { stop_lookup(dlg); settings_dialog = NULL; home_update(); }
+    if (msg == WM_DESTROY) { end_test(dlg); stop_lookup(dlg); settings_dialog = NULL; home_update(); }
     return FALSE;
 }
 

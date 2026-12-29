@@ -55,8 +55,13 @@ static void CALLBACK try_shortcut(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     KillTimer(NULL,timer);
     HWND d=FindWindow(L"#32770",L"Клавиши диктовки");
     CHECK(d && GetDlgItem(d,406));
-    CHECK(SendDlgItemMessage(d,406,HKM_GETHOTKEY,0,0)==current_key());
-    SendDlgItemMessage(d,406,HKM_SETHOTKEY,MAKEWORD('J',HOTKEYF_CONTROL|HOTKEYF_ALT),0);
+    SetForegroundWindow(d);
+    SetFocus(GetDlgItem(d,406));
+    SendDlgItemMessage(d,406,WM_KEYDOWN,VK_F8,0);
+    WCHAR caption[60];
+    GetDlgItemText(d,406,caption,COUNT(caption));
+    CHECK(!wcscmp(caption,L"F8"));
+    snapshot(d,"shortcut.bmp");
     PostMessage(d,WM_COMMAND,IDOK,0);
 }
 
@@ -75,7 +80,7 @@ int main(int argc, char **argv) {
     CHECK(ow_settings() && GetDlgItem(settings_dialog,201) && GetDlgItem(settings_dialog,301));
     CHECK(SetTimer(NULL,0,250,try_shortcut));
     choose_key(settings_dialog);
-    CHECK(LOBYTE(current_key())=='J');
+    CHECK(current_key()==VK_F8);
     DWORD hotkey=0,bytes=sizeof hotkey;
     CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"DictationKey",RRF_RT_REG_DWORD,NULL,&hotkey,&bytes)==ERROR_SUCCESS);
     CHECK(hotkey==current_key());

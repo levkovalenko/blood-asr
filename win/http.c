@@ -14,6 +14,8 @@ typedef struct {
     uint8_t response[262144];
     DWORD used;
     int status;
+    DWORD error;
+    BOOL llm;
 } Job;
 static Job *jobs[3];
 
@@ -31,7 +33,7 @@ static unsigned __stdcall perform(void *opaque) {
     int timeout = j->preview ? 10000 : 60000;
     ULONGLONG until = GetTickCount64() + timeout;
     if (!parse_url(&j->settings, &ep) || canceled(j)) goto end;
-    session = WinHttpOpen(L"BloodASR/0.2", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    session = WinHttpOpen(L"BloodASR/0.3.1", WINHTTP_ACCESS_TYPE_NO_PROXY,
                           NULL, NULL, 0);
     if (!session || !WinHttpSetTimeouts(session, 5000, 5000, timeout, timeout)) goto end;
     host = WinHttpConnect(session, ep.host, ep.port, 0);
@@ -53,6 +55,7 @@ static unsigned __stdcall perform(void *opaque) {
         j->used += got;
     }
 end:
+    if (!j->status) j->error=GetLastError();
     if (req) WinHttpCloseHandle(req);
     if (host) WinHttpCloseHandle(host);
     if (session) WinHttpCloseHandle(session);
@@ -102,6 +105,7 @@ static int launch(int slot, const Settings *endpoint, const char *boundary, size
         memcpy(j->body, data, size);
     }
     j->catalog = slot == 2;
+    j->llm = !len && !j->catalog;
     j->length = (DWORD)size;
     j->settings = *endpoint;
     j->preview = slot != 1;
@@ -128,6 +132,10 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     if (!response_ready(slot)) return 0;
     Job *j = jobs[slot];
     int code = j->status;
+    if (!j->catalog && !file_active()) {
+        trace_stage(j->llm?"llm.http":j->preview?"preview.http":"asr.http",(DWORD)code);
+        if (!code) trace_stage("winhttp.error",j->error);
+    }
     if (code == 200 && j->used <= cap) {
         memcpy(out, j->response, j->used);
         *size = j->used;
