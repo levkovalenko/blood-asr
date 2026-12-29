@@ -153,12 +153,18 @@ class Server(BaseHTTPRequestHandler):
             samples=np.frombuffer(pcm,dtype=np.int16).astype(np.float32)/32768
             text="".join(s.text for s in whisper.transcribe(samples)).strip()
             print("Whisper result:",text,flush=True)
-            assert "fox" in text.lower() or "dog" in text.lower(),text
+            if human_pcm:
+                assert "country" in text.lower() and "ask" in text.lower(),text
+                assert pcm.startswith(human_pcm), "recorded words cut off"
+                print("PASS: human speech reached Whisper without dropping samples",flush=True)
+            else:
+                assert "fox" in text.lower() or "dog" in text.lower(),text
         else: text="Проверка распознавания речи."
         calls.append((name,text))
         self.send_json({"text":text,"usage":{"type":"duration","seconds":len(pcm)//32000}})
 
 whisper=None
+human_pcm=None
 if Path("ggml-tiny.en.bin").exists():
     import numpy as np
     from pywhispercpp.model import Model
@@ -304,6 +310,12 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         wait("close to tray",lambda:not visible(home))
         print("Memory tray and peak MiB",process_stats(client),flush=True)
         calls.clear()
+        if whisper:
+            with wave.open("human.wav","rb") as f:
+                assert (f.getframerate(),f.getsampwidth(),f.getnchannels())==(16000,2,1)
+                human_pcm=f.readframes(f.getnframes())
+            assert 8*32000 < len(human_pcm) < 15*32000
+            Path("speech.pcm").write_bytes(human_pcm)
         target=subprocess.Popen([str(Path("desktop-test.exe").resolve()),"editor"])
         try:
             field=wait("target editor",lambda:find("Edit",None))
@@ -313,7 +325,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("real shortcut shows recording overlay",lambda:visible(panel),3)
             assert txt(ctrl(home,610))=="Завершить"
             wait("preview request",lambda:calls and calls[0][0]=="preview.wav",5)
-            time.sleep(2.1)
+            time.sleep(len(human_pcm)/32000 if human_pcm else 2.1)
             assert visible(panel)
             assert foreground()==field
             assert bounds(panel,c.byref(rect))
@@ -322,6 +334,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("final ASR response",lambda:any(n=="recording.wav" for n,_ in calls),35)
             result=next(t for n,t in calls if n=="recording.wav")
             wait("final text pasted at cursor",lambda:txt(field)==result)
+            if human_pcm:
+                print("PASS: human utterance recognized and pasted in separate editor",flush=True)
             wait("history result",lambda:send(ctrl(home,614),0x18b,0,0)>0)
             log=(Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log").read_text("ascii")
             assert "asr.http=200" in log and "delivery=1" in log and "test-whisper" not in log, log

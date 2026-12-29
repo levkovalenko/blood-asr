@@ -125,12 +125,13 @@ static void menu(void) {
             AppendMenu(m,MF_STRING,RETRY_AUDIO,info);
             AppendMenu(m,MF_STRING,DISCARD_AUDIO,L"Удалить неотправленный звук…");
         }
-        AppendMenu(m, MF_STRING, 9, L"Расшифровать файл…");
+        AppendMenu(m, MF_STRING, 9, L"Открыть файлы для расшифровки…");
         AppendMenu(m, MF_STRING, 4, L"Скопировать последний текст");
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
         AppendMenu(m, MF_SEPARATOR, 0, NULL);
         AppendMenu(m, MF_STRING,MEETING,L"Записать встречу в WAV…");
             AppendMenu(m,MF_STRING,IMPORT_URL,L"Импорт по ссылке…");
+            AppendMenu(m,MF_SEPARATOR,0,NULL);
             AppendMenu(m,MF_STRING,UPDATES,L"Проверить обновления…");
             if (recovery_available()) {
                 AppendMenu(m,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
@@ -144,8 +145,9 @@ static void menu(void) {
     POINT point;
     GetCursorPos(&point);
     SetForegroundWindow(window);
+    paint_menu(m);
     UINT choice = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, window, NULL);
-    DestroyMenu(m);
+    menu_release(m);
     if (choice) PostMessage(window, ACTION, choice, 0);
     PostMessage(window, WM_NULL, 0, 0);
 }
@@ -375,6 +377,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     switch (msg) {
+    case WM_MEASUREITEM: if (menu_measure(l)) return TRUE; break;
+    case WM_DRAWITEM: if (menu_item(l)) return TRUE; break;
     case WM_HOTKEY:
         if (capture_registered(w)) return 0;
         break;

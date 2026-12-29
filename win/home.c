@@ -564,7 +564,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         button(h,FILE_BUTTON,L"Открыть файл");
         button(h,PERSONAL,L"Словарь");
         button(h,PTT,L"Push-to-Talk");
-        button(h,MORE,L"Ещё");
+        button(h,MORE,L"Ещё  ⌃");
         button(h,METRICS,L"Аналитика");
         button(h,SETTINGS,L"Настройки");
         button(h,HOTKEY_BUTTON,shortcut_label);
@@ -601,6 +601,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             HMENU menu=CreatePopupMenu();
             AppendMenu(menu, MF_STRING,MEETING,L"Записать встречу в WAV…");
             AppendMenu(menu,MF_STRING,IMPORT_URL,L"Импорт по ссылке…");
+            AppendMenu(menu,MF_SEPARATOR,0,NULL);
             AppendMenu(menu,MF_STRING,UPDATES,L"Проверить обновления…");
             if (recovery_available()) {
                 AppendMenu(menu,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
@@ -608,8 +609,9 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             }
             AppendMenu(menu,MF_STRING,EXPAND,L"Диктовка и приватность…");
             RECT r; GetWindowRect(GetDlgItem(h,MORE),&r);
+            paint_menu(menu);
             UINT id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,r.left,r.top,0,h,NULL);
-            DestroyMenu(menu);
+            menu_release(menu);
             if (id) send_command(id);
             break;
         }
@@ -642,8 +644,10 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         SetBkColor((HDC)wp,TINT); SetTextColor((HDC)wp,INK); SetDCBrushColor((HDC)wp,TINT);
         return (LRESULT)GetStockObject(DC_BRUSH);
     case WM_CTLCOLORLISTBOX: return (LRESULT)paper_brush();
-    case WM_MEASUREITEM: ((MEASUREITEMSTRUCT *)lp)->itemHeight=px(78,window_dpi(h)); return TRUE;
+    case WM_MEASUREITEM: if (menu_measure(lp)) return TRUE;
+        ((MEASUREITEMSTRUCT *)lp)->itemHeight=px(78,window_dpi(h)); return TRUE;
     case WM_DRAWITEM:
+        if (menu_item(lp)) return TRUE;
         if (wp==RESULTS) row((DRAWITEMSTRUCT *)lp);
         else style_button((DRAWITEMSTRUCT *)lp,wp==RECORD);
         return TRUE;
