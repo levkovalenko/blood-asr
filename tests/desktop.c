@@ -164,6 +164,8 @@ int main(int argc, char **argv) {
     status(1,"Говорите");
     status(5,"Договорились, что завтра проверим обновлённую версию распознавания речи и сравним результаты.");
     snapshot(overlay,"recording.bmp");
+    status(7,"Превью · HTTP 503");
+    snapshot(overlay,"preview-failure.bmp");
     status(2,"ASR · распознаю полную запись…");
     snapshot(overlay,"recognizing.bmp");
     status(4,"Готово");
@@ -182,6 +184,8 @@ int main(int argc, char **argv) {
     status(8,"Открываю микрофон");
     status(1,"Говорите");
     puts("PASS: overlay 125/150/200 percent layout and non-activation");
+    Sleep(2400);
+    snapshot(overlay,"silent.bmp");
     editor.enabled=TRUE;
     status(2,"ASR · распознаю полную запись…");
     CHECK(IsWindowVisible(overlay));

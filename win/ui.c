@@ -156,7 +156,7 @@ static HFONT subfont,detailfont,symbolfont;
 static UINT panel_dpi=96;
 static WCHAR words_live[500];
 static int levels[15];
-static BOOL has_preview;
+static BOOL has_preview,live_notice;
 static int ticks;
 static BOOL recorded_text;
 
@@ -277,7 +277,7 @@ static void paint_overlay(HWND h) {
     } else swprintf(top,COUNT(top),L"%.230ls",tone==2?opening_mic?L"Микрофон…":llm?L"Корректирую · LLM":L"Распознаю · ASR":caption);
     int pad=tone<=2?230:tone==3 && failed_count()?175:50;
     draw_label(mem,subfont,top,(RECT){58,5,r.right-pad,47},accent,line);
-    if ((tone==1 || tone==2) && !compact && r.right>=504) {
+    if (((tone==1 && !no_signal) || tone==2) && !compact && r.right>=504) {
         int start=tone==1?180:r.right-173;
         for (int i=0;i<15;i++) {
             int amp=tone==1?(paused?1:min(14,2+levels[i]/8)):max(2,12-2*abs(((ticks%22)-4)-i));
@@ -313,7 +313,11 @@ static void paint_overlay(HWND h) {
             voice_command()?L"Голосовая правка":shortcut_action(recording_id)==HOLD_START?L"Отпустите клавишу для отправки":
             has_preview?L"Черновик":!config.enabled?L"Превью выключено":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":L"Жду ответ сервера"):
             tone==3?L"Проверьте запись":L"BloodASR";
-        draw_label(mem,detailfont,hint,(RECT){20,128,r.right-186,159},muted,line);
+        // Preserve the last successful draft, even if a later preview fails.
+        BOOL notice=tone==1 && !paused && live_notice && has_preview;
+        if (notice) hint=caption;
+        COLORREF hint_color=notice || (tone==1 && no_signal)?RGB(255,190,115):muted;
+        draw_label(mem,detailfont,hint,(RECT){20,128,r.right-186,159},hint_color,line);
         if (tone<=2) {
             int left=r.right-176;
             const WCHAR *stage[3]={L"Звук",L"ASR",L"LLM"};
@@ -326,8 +330,10 @@ static void paint_overlay(HWND h) {
             }
         }
         RECT body={20,56,r.right-20,122};
-        if (!smooth_text(mem,font,words_live,body,white,DT_WORDBREAK|0x80000000u))
-            draw_label(mem,font,words_live,body,white,DT_WORDBREAK|DT_END_ELLIPSIS);
+        const WCHAR *display=tone==1 && no_signal && !has_preview && !live_notice && !paused?
+            L"Звука пока нет. Скажите пару слов или проверьте микрофон в настройках.":words_live;
+        if (!smooth_text(mem,font,display,body,white,DT_WORDBREAK|0x80000000u))
+            draw_label(mem,font,display,body,white,DT_WORDBREAK|DT_END_ELLIPSIS);
         overlay_dirty=FALSE;
     }
     RestoreDC(mem,saved);
@@ -458,6 +464,7 @@ void ow_status(int mode,const char *text,size_t len) {
     WCHAR *msg=wide(text,len,&n);
     if (!msg) return;
     if (mode==6) { keep_tail(msg); has_preview=TRUE; free(msg); return; }
+    live_notice=mode==7;
     BOOL delivered=recorded_text;
     static BOOL sounded;
     if (mode==1 && !sounded) { sounded=TRUE; play_cue(CUE_START); }
