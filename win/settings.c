@@ -331,6 +331,7 @@ static void check_level(HWND dlg) {
 static void fill_profile(HWND dlg) {
         CheckDlgButton(dlg,403,!(config.options & NO_HISTORY));
         EnableWindow(GetDlgItem(dlg,206),!(config.options & QUIET_MODE));
+        EnableWindow(GetDlgItem(dlg,426),!(config.options & QUIET_MODE));
         populate(dlg, 200, &config);
         populate(dlg, 300, &editor);
         SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);
@@ -398,10 +399,16 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if (id==427 && HIWORD(w)==BN_CLICKED) {
             reset_panel(); CheckDlgButton(dlg,402,TRUE);
             EnableWindow(GetDlgItem(dlg,206),TRUE);
+            EnableWindow(GetDlgItem(dlg,426),TRUE);
             SetDlgItemText(dlg,410,L"Панель вернётся в правый нижний угол.");
         }
         if (id==IDOK || id==IDCANCEL) end_test(dlg);
-        if (id==402) EnableWindow(GetDlgItem(dlg,206),IsDlgButtonChecked(dlg,402));
+        if (id==402) {
+            BOOL show=IsDlgButtonChecked(dlg,402);
+            EnableWindow(GetDlgItem(dlg,206),show);
+            EnableWindow(GetDlgItem(dlg,426),show);
+            SetDlgItemText(dlg,410,show?L"":L"В скрытом режиме нет панели, звуков и запросов превью. Ошибки остаются видны.");
+        }
         if ((id == 201 || id == 301) && HIWORD(w) == EN_CHANGE)
             CheckDlgButton(dlg, id+7, BST_UNCHECKED);
         if (loading && ((HIWORD(w) == EN_CHANGE && (id == loading+1 || id == loading+4)) ||

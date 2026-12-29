@@ -290,7 +290,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
 void hold_label(WCHAR *s,size_t cap) {
     WCHAR value[100];
     key_name(extra[0],value);
-    swprintf(s,cap,L"Push-to-Talk   ·   %ls",extra[0]?value:L"Назначить");
+    swprintf(s,cap,L"Push-to-Talk  ·  %ls",extra[0]?value:L"Назначить");
 }
 static void open_picker(HWND parent,int initial) {
     initial_purpose=initial;

@@ -137,7 +137,8 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     int pic=id==FILE_BUTTON?IDI_FOLDER:id==SETTINGS?IDI_PREFERENCES:0;
     const WCHAR *symbol=id==RECORD?(activity==1?L"\uE71A":activity==2?L"\uE711":L"\uE720"):
         id==HOTKEY_BUTTON ? L"\uE765" : NULL;
-    if (r.right>142 && (symbol || pic)) {
+    if (id==PTT && r.right<218 && wcsstr(text,L"Назначить")) wcscpy(text,L"Push-to-Talk");
+    if (r.right>142 && (symbol || pic) && (id!=HOTKEY_BUTTON || r.right>200)) {
         SIZE size;
         HGDIOBJ prev=SelectObject(dc,bold);
         GetTextExtentPoint32(dc,text,(int)wcslen(text),&size);

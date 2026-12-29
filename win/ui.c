@@ -275,9 +275,9 @@ static void paint_overlay(HWND h) {
         DWORD t=audio_ms()/1000;
         swprintf(top,COUNT(top),L"%ls   %02lu:%02lu",paused?L"Пауза":no_signal?L"Нет сигнала":L"Запись",t/60,t%60);
     } else swprintf(top,COUNT(top),L"%.230ls",tone==2?opening_mic?L"Микрофон…":llm?L"Корректирую · LLM":L"Распознаю · ASR":caption);
-    int pad=tone==1?230:tone==2?230:tone==3 && failed_count()?175:50;
+    int pad=tone<=2?230:tone==3 && failed_count()?175:50;
     draw_label(mem,subfont,top,(RECT){58,5,r.right-pad,47},accent,line);
-    if ((tone==1 || tone==2) && !compact) {
+    if ((tone==1 || tone==2) && !compact && r.right>=504) {
         int start=tone==1?180:r.right-173;
         for (int i=0;i<15;i++) {
             int amp=tone==1?(paused?1:min(14,2+levels[i]/8)):max(2,12-2*abs(((ticks%22)-4)-i));
@@ -767,7 +767,15 @@ int ow_next(int next_phase) {
                     return 0;
                 }
                 if (msg.wParam==PAUSE_INPUT) {
-                    if (phase==1) { pause_capture(); overlay_dirty=TRUE; audio_seen=GetTickCount64(); InvalidateRect(window,NULL,FALSE); }
+                    if (phase==1) {
+                        pause_capture();
+                        overlay_dirty=TRUE; audio_seen=GetTickCount64(); no_signal=FALSE;
+                        if (is_paused()) ZeroMemory(levels,sizeof levels);
+                        wcscpy(icon.szTip,is_paused()?L"BloodASR · Пауза":L"BloodASR · Идёт запись");
+                        Shell_NotifyIcon(NIM_MODIFY,&icon);
+                        home_activity(1,is_paused()?L"Пауза":caption,words_live);
+                        InvalidateRect(window,NULL,FALSE);
+                    }
                     continue;
                 }
                 if (msg.wParam==RETRY_AUDIO && !phase && !settings_dialog && !final_busy() && retry_failed()) return 14;
