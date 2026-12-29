@@ -129,6 +129,8 @@ static void menu(void) {
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
         AppendMenu(m, MF_SEPARATOR, 0, NULL);
         AppendMenu(m, MF_STRING,MEETING,L"Записать встречу в WAV…");
+            AppendMenu(m,MF_STRING,IMPORT_URL,L"Импорт по ссылке…");
+            AppendMenu(m,MF_STRING,UPDATES,L"Проверить обновления…");
             if (recovery_available()) {
                 AppendMenu(m,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
                 AppendMenu(m,MF_STRING,CLEAR_RECOVERED,L"Удалить аварийные копии…");
@@ -575,6 +577,7 @@ int ow_open(void) {
     history_init();
     startup_status("loading-settings", 0);
     BOOL configured = load_settings();
+    update_auto(window);
     if (extras.preroll || extras.learn) SetTimer(window,93,100,NULL);
     icon.cbSize = sizeof icon;
     icon.hWnd = window;
@@ -679,6 +682,16 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
+                if (msg.wParam==UPDATES || msg.wParam==IMPORT_URL || msg.wParam==UPDATE_READY) {
+                    if (phase || settings_dialog || final_busy() || has_pending()) continue;
+                    modal=TRUE; standby_close();
+                    HWND owner=FindWindow(L"BloodASRHome",NULL);
+                    int next=network_action(IsWindowVisible(owner)?owner:NULL,(int)msg.wParam);
+                    modal=FALSE;
+                    if (next==8) return 0;
+                    if (next==9) return 9;
+                    continue;
+                }
                 if (msg.wParam==MEETING) {
                     if (phase || settings_dialog || final_busy() || has_pending()) continue;
                     modal=TRUE; standby_close();
@@ -740,6 +753,10 @@ int ow_next(int next_phase) {
                     }
                 }
                 return (int)msg.wParam;
+            }
+            if (msg.message==WM_TIMER && msg.wParam==95 && !phase && !settings_dialog && !final_busy() &&
+                !has_pending() && !failed_count() && update_finished()) {
+                KillTimer(window,95); send_command(UPDATE_READY); continue;
             }
             if (msg.message == WM_TIMER && msg.wParam == POLL) {
                 if (!file_active() && has_pending() && !final_busy()) {

@@ -535,6 +535,8 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             if (activity || settings_dialog) break;
             HMENU menu=CreatePopupMenu();
             AppendMenu(menu, MF_STRING,MEETING,L"Записать встречу в WAV…");
+            AppendMenu(menu,MF_STRING,IMPORT_URL,L"Импорт по ссылке…");
+            AppendMenu(menu,MF_STRING,UPDATES,L"Проверить обновления…");
             if (recovery_available()) {
                 AppendMenu(menu,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
                 AppendMenu(menu,MF_STRING,CLEAR_RECOVERED,L"Удалить аварийные копии…");

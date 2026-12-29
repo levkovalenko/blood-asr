@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x86_64 -> Windows 10/11 x64. No SDK installation or downloads.
+# Linux x86_64 -> Windows 10/11 x64. Set VAD_ARCHIVE to use a local WebRTC archive.
 set -euo pipefail
 cd "$(dirname "$0")"
 export BLOOD_CPU=x86-64

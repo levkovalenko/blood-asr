@@ -187,3 +187,8 @@ void recovery_cancel(void);
 void recovery_commit(const BYTE *pcm,size_t n,WCHAR *path);
 BOOL restore_pcm(const WCHAR *path,const BYTE *pcm,size_t n);
 int recovery_files(BOOL remove);
+void update_auto(HWND owner);
+BOOL update_finished(void);
+int network_action(HWND owner,int action);
+BOOL update_manifest(const char *text, WCHAR *version, BYTE *digest, BOOL *newer);
+#define UPDATE_READY 37

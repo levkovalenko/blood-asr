@@ -202,6 +202,13 @@ int main(int argc, char **argv) {
     while (entry_count) CHECK(history_remove(0));
     history_init(); CHECK(entry_count==0);
     puts("PASS: Unicode clipboard, external edit paste, focus loss and history removal");
+    char manifest[]="1.0.0\n81108a85958d1c330f3151235e23cd3a978216489057a244a3db79bda01b708d\n";
+    BYTE digest[32]; WCHAR version[32]; BOOL newer=FALSE;
+    CHECK(update_manifest(manifest,version,digest,&newer) && newer && digest[0]==0x81 && digest[31]==0x8d);
+    manifest[0]='0'; CHECK(update_manifest(manifest,version,digest,&newer) && !newer);
+    manifest[10]='z'; CHECK(!update_manifest(manifest,version,digest,&newer));
+    CHECK(!update_manifest("https://test.invalid/file",version,digest,&newer));
+    puts("PASS: fixed-origin update manifest, version ordering and malformed data");
     BYTE pcm[64000]={0},restored[64000]={0};
     CHECK(!speech_window(pcm,sizeof pcm));
     for (size_t i=0;i<sizeof pcm;i++) pcm[i]=(BYTE)(i%241);

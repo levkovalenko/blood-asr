@@ -147,7 +147,7 @@ BEGIN
     LTEXT "Шифрованные копии звука на диске до отмены или успешной обработки.",-1,29,84,358,16
     CONTROL "Учить словарь по исправлениям после вставки", 953, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,105,368,14
     LTEXT "Только стандартные поля Edit. Новое слово после двух одинаковых правок.",-1,29,121,358,15
-    CONTROL "Проверять обновления на GitHub при запуске", 954, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,140,368,14
+    CONTROL "Проверять и скачивать обновления с GitHub при запуске", 954, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,140,368,14
     LTEXT "Инструкции LLM для приложений",602,14,166,355,16
     LTEXT "Одна строка на программу. Например, Telegram.exe = Сохрани мой стиль",-1,14,184,368,14
     EDITTEXT 955,14,201,366,57,ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
@@ -162,4 +162,23 @@ BEGIN
     LTEXT "Идёт запись   ·   00:00:00",970,14,12,292,18
     LTEXT "Микрофон и звук устройства воспроизведения по умолчанию. Запись сохраняется локально в WAV.",-1,14,34,292,34
     CONTROL "Завершить и сохранить",IDOK,"Button", BS_OWNERDRAW | WS_TABSTOP,144,72,162,25
+END
+109 DIALOGEX 0,0,368,119
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Импорт по ссылке"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Прямая HTTPS-ссылка на аудио или видео", 601,12,10,343,15
+    EDITTEXT 980,12,29,342,18,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT "Файл сохранится на компьютере. Страницы сайтов и ссылки на YouTube не поддерживаются.",-1,12,53,342,24
+    CONTROL "Отмена",IDCANCEL,"Button",BS_OWNERDRAW | WS_TABSTOP,167,84,86,24
+    CONTROL "Скачать",IDOK,"Button",BS_OWNERDRAW | WS_TABSTOP,260,84,94,24
+END
+110 DIALOGEX 0,0,288,89
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "BloodASR    /    Загрузка"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Подключаюсь…", 981,12,12,264,24
+    CONTROL "Отмена",IDCANCEL,"Button",BS_OWNERDRAW | WS_TABSTOP,178,49,98,25
 END
