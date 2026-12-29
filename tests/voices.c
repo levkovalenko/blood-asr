@@ -1,0 +1,17 @@
+#include "../win/voices.h"
+#include <assert.h>
+#include <stdio.h>
+static void tone(int16_t *out,double frequency,double volume) {
+    for (int i=0;i<32000;i++) {
+        double x=i*6.28318530718*frequency/16000;
+        out[i]=(int16_t)(volume*(sin(x)+0.4*sin(2*x)+0.2*sin(3*x)));
+    }
+}
+int main(void) {
+    int16_t pcm[32000]={0}; Speakers bank={0};
+    assert(!voice_label(&bank,(uint8_t *)pcm,sizeof pcm));
+    tone(pcm,110,4000); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==1);
+    tone(pcm,235,7000); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==2);
+    tone(pcm,111,2500); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==1);
+    puts("PASS: speaker classifier smoke test, silence and two synthetic harmonic sources A-B-A");
+}

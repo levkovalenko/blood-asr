@@ -203,7 +203,7 @@ Decoder *decoder_start(const WCHAR *input,uint64_t skip) {
     if (!d) return NULL;
     d->refs = 2;
     d->skip=skip;
-    d->limit=(export_format()==2 || export_format()==3)?8*PCM_SECOND:BLOCK_BYTES;
+    d->limit=export_format()==5?5*PCM_SECOND:(export_format()==2 || export_format()==3)?8*PCM_SECOND:BLOCK_BYTES;
     d->ready = CreateEvent(NULL, TRUE, FALSE, NULL);
     d->resume = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (d->ready && d->resume && wcslen(input) < COUNT(d->path)) {

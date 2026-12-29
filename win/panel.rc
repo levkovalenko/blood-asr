@@ -113,7 +113,7 @@ BEGIN
     LTEXT "Одновременные запросы ASR для файла", -1, 222, 181, 197, 13
     COMBOBOX 805, 15, 197, 196, 95, CBS_DROPDOWNLIST | WS_TABSTOP
     COMBOBOX 806, 222, 197, 196, 85, CBS_DROPDOWNLIST | WS_TABSTOP
-    LTEXT "Время субтитров определяется по границам фрагментов.", -1, 15, 225, 400, 18
+    LTEXT "Субтитры и локальные спикеры определяются приблизительно, по фрагментам.", -1, 15, 225, 400, 18
     CONTROL "Тёмная тема", 804, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 258, 145, 14
     CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 245, 253, 75, 24
     CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 327, 253, 91, 24

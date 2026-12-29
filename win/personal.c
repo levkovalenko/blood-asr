@@ -32,7 +32,7 @@ void preferences_init(void) {
     LocalFree(clear.pbData);
 }
 BOOL dark_theme(void) { return !!prefs.dark; }
-int export_format(void) { return (int)min(4u,prefs.format); }
+int export_format(void) { return (int)min(5u,prefs.format); }
 int parallelism(void) { return 1+(int)min(2u,prefs.workers); }
 
 const WCHAR *instructions_for(HWND h) {
@@ -119,7 +119,7 @@ static INT_PTR CALLBACK procedure(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (msg==WM_NOTIFY && style_check(dlg,lp)) return TRUE;
     if (msg==WM_INITDIALOG) {
         style_dialog(dlg);
-        const WCHAR *fmt[]={L"Текст   ·   TXT",L"Markdown   ·   MD",L"Субтитры   ·   SRT",L"Субтитры   ·   VTT",L"Спикеры   ·   TXT"};
+        const WCHAR *fmt[]={L"Текст   ·   TXT",L"Markdown   ·   MD",L"Субтитры   ·   SRT",L"Субтитры   ·   VTT",L"Спикеры  ·  сервер",L"Спикеры  ·  локально (бета)"};
         for (size_t i=0;i<COUNT(fmt);i++) SendDlgItemMessage(dlg,805,CB_ADDSTRING,0,(LPARAM)fmt[i]);
         SendDlgItemMessage(dlg,805,CB_SETCURSEL,export_format(),0);
         const WCHAR *streams[]={L"1 фрагмент",L"2 фрагмента",L"3 фрагмента"};

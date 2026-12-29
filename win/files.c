@@ -1,5 +1,6 @@
 #include "decoder.h"
 #include "segments.h"
+#include "voices.h"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -19,7 +20,18 @@ static BOOL history_full;
 static uint64_t start_ms;
 static unsigned subtitle;
 static int format;
-static const WCHAR *extensions[]={L"txt",L"md",L"srt",L"vtt",L"txt"};
+static const WCHAR *extensions[]={L"txt",L"md",L"srt",L"vtt",L"txt",L"txt"};
+static Speakers speakers;
+static int speaker;
+static WCHAR selected_files[65536],next_file[4096];
+static WCHAR *next_name;
+static unsigned file_number,file_count;
+static BOOL multiple;
+BOOL set_file_input(const WCHAR *source_path) {
+    if (!source_path || !*source_path || wcslen(source_path)>4050 || *next_file || source) return FALSE;
+    wcscpy(next_file,source_path);
+    return TRUE;
+}
 static const WCHAR registry[]=L"Software\\BloodASR";
 static struct {
     WCHAR path[4096];
@@ -132,7 +144,7 @@ static void close_outputs(void) {
 static BOOL choose_output(const WCHAR *input) {
     OPENFILENAMEW dialog = {0};
     dialog.lStructSize = sizeof dialog;
-    static const WCHAR *filters[]={L"Текст\0*.txt\0\0",L"Markdown\0*.md\0\0",L"SubRip\0*.srt\0\0",L"WebVTT\0*.vtt\0\0",L"Реплики\0*.txt\0\0"};
+    static const WCHAR *filters[]={L"Текст\0*.txt\0\0",L"Markdown\0*.md\0\0",L"SubRip\0*.srt\0\0",L"WebVTT\0*.vtt\0\0",L"Реплики\0*.txt\0\0",L"Спикеры\0*.txt\0\0"};
     const WCHAR *ext=extensions[format];
     dialog.lpstrFilter=filters[format];
     dialog.lpstrDefExt=ext;
@@ -141,7 +153,9 @@ static BOOL choose_output(const WCHAR *input) {
     dialog.nMaxFile = COUNT(path[0])-12;
     dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_NOREADONLYRETURN;
     swprintf(path[0], COUNT(path[0]), L"%ls.%ls", input, ext);
-    while (GetSaveFileNameW(&dialog)) {
+    BOOL auto_name=multiple;
+    while (auto_name || GetSaveFileNameW(&dialog)) {
+        auto_name=FALSE;
         size_t n = wcslen(path[0]);
         size_t suffix=wcslen(ext)+1;
         if (n<suffix || path[0][n-suffix]!=L'.' || _wcsicmp(path[0]+n-suffix+1,ext)) {
@@ -168,22 +182,55 @@ static BOOL choose_output(const WCHAR *input) {
 
 int ow_select_file(void) {
     WCHAR input[4096] = {0};
-    OPENFILENAMEW dialog = {0};
-    dialog.lStructSize = sizeof dialog;
-    dialog.lpstrFilter = L"Аудио и видео\0*.wav;*.mp3;*.m4a;*.aac;*.flac;*.wma;*.mp4;*.ogg;*.opus;*.webm\0Все файлы\0*.*\0\0";
-    dialog.lpstrTitle = L"Выберите запись для отправки на настроенный сервер ASR";
-    dialog.lpstrFile = input;
-    dialog.nMaxFile = COUNT(input)-24;
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    if (source || !GetOpenFileNameW(&dialog)) return 0;
+    if (source) return 0;
+    if (*next_file) {
+        wcscpy(input,next_file); next_file[0]=0;
+        multiple=FALSE; next_name=NULL;
+    } else {
+        if (!next_name) {
+            OPENFILENAMEW dialog = {0};
+            dialog.lStructSize = sizeof dialog;
+            dialog.lpstrFilter = L"Аудио и видео\0*.wav;*.mp3;*.m4a;*.aac;*.flac;*.wma;*.mp4;*.ogg;*.opus;*.webm\0Все файлы\0*.*\0\0";
+            dialog.lpstrTitle = L"Выберите одну или несколько записей для отправки на ASR";
+            ZeroMemory(selected_files,sizeof selected_files);
+            dialog.lpstrFile=selected_files;
+            dialog.nMaxFile=COUNT(selected_files);
+            dialog.Flags=OFN_NOCHANGEDIR|OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_ALLOWMULTISELECT;
+            if (!GetOpenFileNameW(&dialog)) return 0;
+            WCHAR *name=selected_files+wcslen(selected_files)+1;
+            multiple=!!*name;
+            if (multiple) {
+                file_number=file_count=0;
+                for (WCHAR *p=name;*p;p+=wcslen(p)+1) {
+                    if (wcslen(selected_files)+wcslen(p)>4048) return 0;
+                    file_count++;
+                }
+                WCHAR note[260];
+                swprintf(note,COUNT(note),L"Отправить файлы (%u) на сервер распознавания? Результаты будут рядом с исходниками. Существующие файлы останутся на месте.",file_count);
+                if (MessageBox(NULL,note,TITLE,MB_YESNO|MB_ICONQUESTION)!=IDYES) return 0;
+                next_name=name;
+            } else {
+                if (wcslen(selected_files)>4050) return 0;
+                wcscpy(input,selected_files);
+            }
+        }
+        if (next_name) {
+            swprintf(input,COUNT(input),L"%ls\\%ls",selected_files,next_name);
+            next_name+=wcslen(next_name)+1;
+            if (!*next_name) next_name=NULL;
+            file_number++;
+        }
+    }
     if (panel) DestroyWindow(panel);
     format=export_format();
     with_editor = editor.enabled;
     uint64_t resume=resume_at(input);
-    if (!choose_output(input)) return 0;
+    if (!choose_output(input)) { next_name=NULL; return 0; }
+    memset(&speakers,0,sizeof speakers);
     panel = CreateDialogW(GetModuleHandle(NULL), MAKEINTRESOURCE(102), NULL, procedure);
     if (panel) source = decoder_start(input,resume);
     if (!source) {
+        next_name=NULL;
         close_outputs();
         DeleteFileW(path[0]);
         if (with_editor) DeleteFileW(path[1]);
@@ -195,6 +242,11 @@ int ow_select_file(void) {
     duration=batch=subtitle=0;
     used_chars=0;
     history_full=FALSE;
+    if (multiple) {
+        WCHAR title[140];
+        swprintf(title,COUNT(title),L"BloodASR    /    Файл %u из %u",file_number,file_count);
+        SetWindowText(panel,title);
+    }
     SetDlgItemText(panel, 501, input);
     SetDlgItemText(panel, 505, path[0]);
     SetDlgItemText(panel, 506, with_editor ? path[1] : L"Корректировка LLM выключена");
@@ -225,6 +277,7 @@ int ow_read_file(uint8_t *buf, size_t cap) {
     }
     if (count > 0) {
         WCHAR from[32], to[32], label[140];
+        if (format==5) speaker=voice_label(&speakers,buf,(size_t)count);
         start_ms=processed/32;
         timestamp(from,start_ms);
         processed += (unsigned)count;
@@ -249,7 +302,7 @@ void file_status(const char *text, size_t len) {
     free(value);
 }
 
-int ow_save_part(int raw, const char *text, size_t len) {
+static int save_part(int raw, const char *text, size_t len) {
     if (!source || (raw != 0 && raw != 1)) return 0;
     if (raw && !with_editor) return 1;
     HANDLE h = output[raw];
@@ -280,6 +333,18 @@ int ow_save_part(int raw, const char *text, size_t len) {
     append_log(value ? value : L"[пауза]");
     free(value);
     return 1;
+}
+
+int ow_save_part(int raw,const char *text,size_t len) {
+    if (format!=5 || raw || !len) return save_part(raw,text,len);
+    char *line=malloc(len+96);
+    if (!line) return 0;
+    int n=snprintf(line,96,"[%02llu:%02llu:%02llu] ",start_ms/3600000,start_ms/60000%60,start_ms/1000%60);
+    n+=speaker?snprintf(line+n,64,"Спикер %d — ",speaker):snprintf(line+n,64,"Голос не определён — ");
+    memcpy(line+n,text,len);
+    int ok=save_part(raw,line,len+n);
+    free(line);
+    return ok;
 }
 
 void ow_advance(void) {
@@ -317,5 +382,7 @@ void ow_end_file(int success, const char *text, size_t len) {
     free(transcript); transcript=NULL;
     SetDlgItemText(panel, IDCANCEL, L"Закрыть");
     EnableWindow(GetDlgItem(panel, 507), TRUE);
-    FlashWindow(panel, TRUE);
+    if (!success) next_name=NULL;
+    if (next_name) send_command(9);
+    else FlashWindow(panel, TRUE);
 }

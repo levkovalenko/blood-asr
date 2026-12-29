@@ -31,6 +31,7 @@ void set_dialog_icons(HWND dialog);
 void startup_error(const WCHAR *message, const char *stage, DWORD code);
 BOOL load_models(const Settings *settings);
 void cancel_models(void);
+BOOL set_file_input(const WCHAR *path);
 BOOL file_ready(void);
 BOOL file_active(void);
 BOOL file_message(MSG *msg);
