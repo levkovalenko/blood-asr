@@ -114,6 +114,45 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         post(ctrl(dlg,1),245,0,0)
         wait("Save settings",lambda:not visible(dlg))
         assert not visible(panel)
+        # Regression: start while the app itself is active, with focus in search.
+        focus(home)
+        rect=w.RECT()
+        bounds=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
+        def click(control):
+            assert bounds(ctrl(home,control),c.byref(rect))
+            x=(rect.left+rect.right)//2
+            y=(rect.top+rect.bottom)//2
+            assert u.SetCursorPos(x,y)
+            time.sleep(.1)
+            u.mouse_event(2,0,0,0,0)
+            time.sleep(.08)
+            u.mouse_event(4,0,0,0,0)
+        click(613)
+        shortcut()
+        wait("shortcut from inside BloodASR",lambda:visible(panel),3)
+        def stable_record(seconds):
+            deadline=time.monotonic()+seconds
+            samples=0
+            worst=0
+            while time.monotonic()<deadline:
+                start=time.monotonic()
+                assert visible(panel),"panel disappeared"
+                assert txt(ctrl(home,610))=="Завершить","recording interrupted"
+                worst=max(worst,time.monotonic()-start)
+                samples+=1
+                time.sleep(.025)
+            print("PASS: overlay stable",samples,"samples, max UI ping",round(worst*1000),"ms",flush=True)
+        stable_record(4.15)
+        click(610)
+        wait("mouse stops hotkey recording",lambda:txt(ctrl(home,610))=="Диктовать",30)
+        wait("finished status hides",lambda:not visible(panel),6)
+        click(610)
+        wait("mouse starts recording",lambda:visible(panel),3)
+        stable_record(.5)
+        key(27,0,0,0); key(27,0,2,0)
+        wait("cancel with Escape",lambda:txt(ctrl(home,610))=="Диктовать")
+        wait("cancel status hides",lambda:not visible(panel),6)
+        calls.clear()
         target=subprocess.Popen([str(Path("desktop-test.exe").resolve()),"editor"])
         try:
             field=wait("target editor",lambda:find("Edit",None))
