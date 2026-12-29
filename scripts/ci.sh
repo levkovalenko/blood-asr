@@ -33,6 +33,7 @@ blood lint
 blood test --engine native
 bash tests/replay.sh
 mkdir -p "$work/bundle/licenses"
+cp out/WebRTC.txt "$work/bundle/licenses/"
 cp out/BloodASR.exe PRIVACY.md LICENSE "$work/bundle"
 # The portable EXE already embeds the artwork. Omit the repository-only image.
 for guide in README.md README.ru.md; do

@@ -124,6 +124,7 @@ DWORD result_duration(void);
 void record_latency(int slot,BOOL llm,DWORD elapsed);
 extern WCHAR *raw_text;
 void release_raw(void);
+int speech_window(const BYTE *pcm,size_t n);
 BOOL has_signal(const uint8_t *p,size_t n);
 BOOL hold_pressed(void);
 int shortcut_action(WPARAM id);

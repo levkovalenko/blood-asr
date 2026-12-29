@@ -16,7 +16,7 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
     raise SystemExit("Invalid version")
 files = (
     "BloodASR.exe", "README.md", "README.ru.md", "PRIVACY.md", "LICENSE",
-    "licenses/Blood-MIT.txt", "licenses/LLVM-MinGW.txt",
+    "licenses/WebRTC.txt", "licenses/Blood-MIT.txt", "licenses/LLVM-MinGW.txt",
     "licenses/THIRD-PARTY-NOTICES.md", "licenses/UNICODE-LICENSE.txt",
 )
 pe = (stage / files[0]).read_bytes()

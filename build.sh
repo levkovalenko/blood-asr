@@ -15,15 +15,31 @@ version=$(bash scripts/version.sh)
 printf '#define APP_VERSION_NUMBERS %s,0\n#define APP_VERSION "%s.0"\n' "${version//./,}" "$version" > "$dir/version.h"
 x86_64-w64-mingw32-windres -I "$dir" -i win/resources.rc -o "$dir/resources.o"
 cc=x86_64-w64-mingw32-clang
+# Static WebRTC VAD, no Python runtime in the shipped application.
+vad="$dir/vad"
+mkdir -p "$vad"
+if [[ -f "${VAD_ARCHIVE:-}" ]]; then
+    cp "$VAD_ARCHIVE" "$dir/vad.tgz"
+else
+    curl -fsSL --retry 3 --proto '=https' https://files.pythonhosted.org/packages/source/w/webrtcvad/webrtcvad-2.0.10.tar.gz -o "$dir/vad.tgz"
+fi
+echo "f1bed2fb25b63fb7b1a55d64090c993c9c9167b28485ae0bcdd81cf6ede96aea  $dir/vad.tgz" | sha256sum -c -
+tar -xzf "$dir/vad.tgz" -C "$vad" --strip-components=1
+cp "$vad/LICENSE" out/WebRTC.txt
+mkdir "$dir/obj"
+(
+    cd "$dir/obj"
+    x86_64-w64-mingw32-clang -std=c11 -Oz -fwrapv -DWEBRTC_WIN -I../vad/cbits -c ../vad/cbits/webrtc/common_audio/{vad,signal_processing}/*.c
+)
 x86_64-w64-mingw32-windres -c 65001 -i win/panel.rc -o "$dir/panel.o"
-"$cc" -std=c17 -Wall -Wextra -Werror -fsyntax-only win/*.c
-"$cc" -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
+"$cc" -I"$vad/cbits" -I"$dir" -std=c17 -Wall -Wextra -Werror -fsyntax-only win/*.c
+"$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mwindows -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o "$dir/BloodASR.exe"
 if [[ "${BUILD_UI_TEST:-}" == 1 ]]; then
-"$cc" -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
+"$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   tests/desktop.c "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mconsole -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
@@ -32,7 +48,7 @@ sources=(tests/test_audio.c tests/test_files.c)
 for f in win/*.c; do
     if [[ $f != win/audio.c && $f != win/files.c ]]; then sources+=("$f"); fi
 done
-"$cc" -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
+"$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" "${sources[@]}" \
   -mwindows -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \

@@ -285,20 +285,8 @@ HWND result_window(void) { return active?active->window:NULL; }
 BOOL has_pending(void) { return waiting && !active; }
 DWORD result_duration(void) { return active?(DWORD)(active->size/32):audio_ms(); }
 
-BOOL has_signal(const uint8_t *pcm,size_t bytes) {
-    unsigned voiced=0;
-    for (size_t i=0;i+1<bytes;i+=2) {
-        int value=(int16_t)(pcm[i]|(pcm[i+1]<<8));
-        if (abs(value)>48 && ++voiced>=8) return TRUE;
-    }
-    return FALSE;
-}
-// Energy gate for previews. A quiet tail can close a phrase early.
-int ow_speech(const uint8_t *pcm,size_t n) {
-    if (!has_signal(pcm,n)) return 0;
-    size_t tail=PCM_SECOND/5;
-    return n>tail && !has_signal(pcm+n-tail,tail)?2:1;
-}
+BOOL has_signal(const uint8_t *pcm,size_t bytes) { return speech_window(pcm,bytes)!=0; }
+int ow_speech(const uint8_t *pcm,size_t n) { return speech_window(pcm,n); }
 
 BOOL queue_full(void) { return queue_bytes>=32u*1024*1024; }
 static void push(Clip *item) {
