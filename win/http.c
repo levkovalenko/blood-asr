@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "version.h"
 #include <process.h>
 
 // One preview, one foreground job and one model lookup. Only the UI thread touches slots.
@@ -33,7 +34,7 @@ static unsigned __stdcall perform(void *opaque) {
     int timeout = j->preview ? 10000 : 60000;
     ULONGLONG start=GetTickCount64(),until = start + timeout;
     if (!parse_url(&j->settings, &ep) || canceled(j)) goto end;
-    session = WinHttpOpen(L"BloodASR/0.5.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    session = WinHttpOpen(APP_USER_AGENT, WINHTTP_ACCESS_TYPE_NO_PROXY,
                           NULL, NULL, 0);
     if (!session || !WinHttpSetTimeouts(session, 5000, 5000, timeout, timeout)) goto end;
     host = WinHttpConnect(session, ep.host, ep.port, 0);

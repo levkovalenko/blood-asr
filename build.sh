@@ -12,7 +12,7 @@ trap 'rm -rf -- "$dir"' EXIT
 blood build --emit ir --target x86_64-pc-windows-msvc -o "$dir/ir"
 # The IR exporter supplies the compiler's own Windows identity. Embed the app's instead.
 version=$(bash scripts/version.sh)
-printf '#define APP_VERSION_NUMBERS %s,0\n#define APP_VERSION "%s.0"\n' "${version//./,}" "$version" > "$dir/version.h"
+printf '#define APP_VERSION_NUMBERS %s,0\n#define APP_VERSION "%s.0"\n#define APP_USER_AGENT L"BloodASR/%s"\n' "${version//./,}" "$version" "$version" > "$dir/version.h"
 x86_64-w64-mingw32-windres -I "$dir" -i win/resources.rc -o "$dir/resources.o"
 cc=x86_64-w64-mingw32-clang
 # Static WebRTC VAD, no Python runtime in the shipped application.
