@@ -9,6 +9,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include "api.h"
+static inline int px(int value,UINT dpi) { return MulDiv(value,(int)dpi,96); }
+static inline int dip(int value,UINT dpi) { return MulDiv(value,96,(int)dpi); }
+static inline UINT window_dpi(HWND window) {
+    UINT d=window?GetDpiForWindow(window):GetDpiForSystem();
+    return d?d:96;
+}
+static inline int logical_canvas(HDC dc,UINT dpi) {
+    int saved=SaveDC(dc);
+    SetMapMode(dc,MM_ANISOTROPIC);
+    SetWindowExtEx(dc,96,96,NULL);
+    SetViewportExtEx(dc,(int)dpi,(int)dpi,NULL);
+    return saved;
+}
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define TITLE L"BloodASR"
 #define INSERT_TEXT 1u
@@ -20,6 +33,9 @@ void reset_panel(void);
 void play_cue(int kind);
 void stop_cues(void);
 enum { CUE_START=1, CUE_STOP, CUE_ERROR };
+BOOL smooth_box(HDC dc,RECT r,COLORREF color,int radius);
+BOOL smooth_text(HDC dc,HFONT font,const WCHAR *text,RECT r,COLORREF color,UINT flags);
+void paint_shutdown(void);
 void paint_menu(HMENU menu);
 BOOL menu_measure(LPARAM arg);
 BOOL menu_item(LPARAM arg);

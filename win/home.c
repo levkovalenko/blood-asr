@@ -30,7 +30,15 @@ INT_PTR theme_dialog(UINT msg,WPARAM wp) {
     }
     return FALSE;
 }
-static HFONT small, normal, bold, large, number, glyph;
+static HFONT small, normal, bold, large, number, glyph, searchfont;
+static void resize_fonts(HWND h) {
+    UINT d=window_dpi(h);
+    SendMessage(list,LB_SETITEMHEIGHT,0,px(78,d));
+    HFONT next=make_font(px(16,d),FW_NORMAL);
+    SendMessage(filter,WM_SETFONT,(WPARAM)next,TRUE);
+    if (searchfont) DeleteObject(searchfont);
+    searchfont=next;
+}
 static HICON mark;
 static int activity, selected[HISTORY_LIMIT];
 static BOOL save_error,failed;
@@ -48,14 +56,15 @@ HFONT make_font(int height, int weight) {
 static void fonts(void) {
     if (normal) return;
     glyph=CreateFont(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe MDL2 Assets");
-    small=make_font(13,FW_NORMAL);
-    normal=make_font(16,FW_NORMAL);
+    small=make_font(14,FW_NORMAL);
+    normal=make_font(17,FW_NORMAL);
     bold=make_font(15,FW_SEMIBOLD);
     large=make_font(22,FW_SEMIBOLD);
     number=make_font(24,FW_SEMIBOLD);
 }
 
 void draw_box(HDC dc, RECT r, COLORREF color, int radius) {
+    if (radius && smooth_box(dc,r,color,radius)) return;
     HGDIOBJ b=SelectObject(dc,GetStockObject(DC_BRUSH));
     HGDIOBJ p=SelectObject(dc,GetStockObject(NULL_PEN));
     SetDCBrushColor(dc,color);
@@ -66,6 +75,7 @@ void draw_box(HDC dc, RECT r, COLORREF color, int radius) {
 }
 
 void draw_label(HDC dc, HFONT font, const WCHAR *label, RECT r, COLORREF color, UINT flags) {
+    if (smooth_text(dc,font,label,r,color,flags)) return;
     HGDIOBJ prev=SelectObject(dc,font);
     SetBkMode(dc,TRANSPARENT);
     SetTextColor(dc,color);
@@ -113,6 +123,9 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     HDC dc=CreateCompatibleDC(item->hDC);
     HBITMAP image=CreateCompatibleBitmap(item->hDC,r.right,r.bottom);
     HGDIOBJ old=SelectObject(dc,image);
+    UINT dpi=window_dpi(item->hwndItem);
+    int saved=logical_canvas(dc,dpi);
+    r.right=dip(r.right,dpi); r.bottom=dip(r.bottom,dpi);
     draw_box(dc,r,id==RECORD?NIGHT:PAPER,0);
     BOOL link=id==CLEAR;
     COLORREF bg=disabled ? TINT : primary ? (pressed?RGB(159,12,48):hot?RGB(245,54,94):id==RECORD?ROUGE:RED) :
@@ -124,7 +137,7 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     int pic=id==FILE_BUTTON?IDI_FOLDER:id==SETTINGS?IDI_PREFERENCES:0;
     const WCHAR *symbol=id==RECORD?(activity==1?L"\uE71A":activity==2?L"\uE711":L"\uE720"):
         id==HOTKEY_BUTTON ? L"\uE765" : NULL;
-    if (symbol || pic) {
+    if (r.right>142 && (symbol || pic)) {
         SIZE size;
         HGDIOBJ prev=SelectObject(dc,bold);
         GetTextExtentPoint32(dc,text,(int)wcslen(text),&size);
@@ -136,8 +149,9 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     }
     draw_label(dc,id==CLEAR?small:bold,text,r,c,CENTER);
     if ((item->itemState&ODS_FOCUS) && !(item->itemState&ODS_NOFOCUSRECT)) {
-        r=item->rcItem; InflateRect(&r,-5,-5); DrawFocusRect(dc,&r);
+        r.left=5; r.top=5; r.right-=4; r.bottom-=4; DrawFocusRect(dc,&r);
     }
+    RestoreDC(dc,saved);
     BitBlt(item->hDC,0,0,item->rcItem.right,item->rcItem.bottom,dc,0,0,SRCCOPY);
     SelectObject(dc,old); DeleteObject(image); DeleteDC(dc);
 }
@@ -156,7 +170,8 @@ BOOL style_check(HWND dlg, LPARAM lp) {
     RECT r=cd->rc;
     WCHAR caption[128];
     GetWindowText(h,caption,COUNT(caption));
-    int a=min(16,r.bottom-r.top-2),x=r.left+1,y=(r.top+r.bottom-a)/2;
+    UINT dpi=window_dpi(dlg);
+    int a=min(px(16,dpi),r.bottom-r.top-2),x=r.left+1,y=(r.top+r.bottom-a)/2;
     BOOL checked=SendMessage(h,BM_GETCHECK,0,0)==BST_CHECKED;
     BOOL enabled=IsWindowEnabled(h);
     draw_box(dc,r,PAPER,0);
@@ -171,22 +186,47 @@ BOOL style_check(HWND dlg, LPARAM lp) {
         SelectObject(dc,old);
         DeleteObject(pen);
     } else box(dc,x+1,y+1,a-2,a-2,PAPER,3);
-    r.left=x+a+7;
-    draw_label(dc,(HFONT)SendMessage(h,WM_GETFONT,0,0),caption,r,enabled?INK:SUB,ONE);
+    r.left=x+a+px(7,dpi);
+    int drawn=logical_canvas(dc,dpi);
+    r.left=dip(r.left,dpi); r.right=dip(r.right,dpi); r.bottom=dip(r.bottom,dpi);
+    draw_label(dc,small,caption,r,enabled?INK:SUB,ONE);
+    RestoreDC(dc,drawn);
+    r.left=px(r.left,dpi); r.right=px(r.right,dpi); r.bottom=px(r.bottom,dpi);
     if (GetFocus()==h && !(SendMessage(h,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)) DrawFocusRect(dc,&r);
     RestoreDC(dc,saved);
     SetWindowLongPtr(dlg,DWLP_MSGRESULT,CDRF_SKIPDEFAULT);
     return TRUE;
 }
 
+static LRESULT CALLBACK restyle_label(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+    (void)data; (void)id;
+    if (msg==WM_ERASEBKGND) return TRUE;
+    if (msg==WM_PAINT || msg==WM_PRINTCLIENT) {
+        PAINTSTRUCT ps;
+        HDC dc=msg==WM_PAINT?BeginPaint(h,&ps):(HDC)wp;
+        RECT rc; GetClientRect(h,&rc);
+        WCHAR caption[512]; GetWindowText(h,caption,COUNT(caption));
+        draw_box(dc,rc,PAPER,0);
+        int control=GetDlgCtrlID(h);
+        BOOL title=control==601 || control==602 || control==641 || control==647 || control==632;
+        int saved=logical_canvas(dc,window_dpi(h));
+        rc.right=dip(rc.right,window_dpi(h)); rc.bottom=dip(rc.bottom,window_dpi(h));
+        draw_label(dc,title?bold:small,caption,rc,title?INK:SUB,rc.bottom<30?ONE:DT_WORDBREAK|DT_END_ELLIPSIS);
+        RestoreDC(dc,saved);
+        if (msg==WM_PAINT) EndPaint(h,&ps);
+        return 0;
+    }
+    return DefSubclassProc(h,msg,wp,lp);
+}
+
 void style_dialog(HWND dlg) {
     fonts();
     set_dialog_icons(dlg);
-    const int heads[]={601,602,632,641,647};
-    for (size_t i=0;i<COUNT(heads);i++) SendDlgItemMessage(dlg,heads[i],WM_SETFONT,(WPARAM)bold,FALSE);
     for (HWND h=GetWindow(dlg,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT)) {
         WCHAR cls[20];
         GetClassName(h,cls,COUNT(cls));
+        if (!_wcsicmp(cls,L"Static") && !(GetWindowLongPtr(h,GWL_STYLE)&SS_PATHELLIPSIS))
+            SetWindowSubclass(h,restyle_label,51,0);
         if (!_wcsicmp(cls,L"Button") && (GetWindowLongPtr(h,GWL_STYLE)&BS_TYPEMASK)==BS_OWNERDRAW)
             SetWindowSubclass(h,hover_button,52,0);
     }
@@ -271,10 +311,11 @@ static void banner(HDC dc,int w) {
 
 static void paint(HWND h,HDC dc) {
     RECT r; GetClientRect(h,&r);
+    UINT dpi=window_dpi(h); r.right=dip(r.right,dpi); r.bottom=dip(r.bottom,dpi);
     int w=r.right;
     draw_box(dc,r,PAPER,0);
     DrawIconEx(dc,28,16,mark,40,40,0,NULL,DI_NORMAL);
-    label(dc,number,TITLE,78,15,160,40,INK,ONE);
+    label(dc,large,TITLE,76,15,130,40,INK,ONE);
     banner(dc,w);
     stats(dc,w);
     label(dc,large,L"Расшифровки",30,258,180,40,INK,ONE);
@@ -316,6 +357,9 @@ static void row(DRAWITEMSTRUCT *d) {
     RECT r=d->rcItem;
     Entry *e=&entries[selected[d->itemID]];
     HDC dc=d->hDC;
+    UINT dpi=window_dpi(d->hwndItem);
+    int saved=logical_canvas(dc,dpi);
+    r.top=dip(r.top,dpi); r.bottom=dip(r.bottom,dpi); r.right=dip(r.right,dpi);
     BOOL chosen=d->itemState&ODS_SELECTED;
     int x=r.left+8,y=r.top,w=r.right-x;
     draw_box(dc,r,chosen?TINT:PAPER,0);
@@ -332,6 +376,7 @@ static void row(DRAWITEMSTRUCT *d) {
     art(dc,IDI_COPY,r.right-136,y+28,22);
     label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-111,y+20,108,38,RED,CENTER);
     box(dc,x,y+77,w,1,RULE,0);
+    RestoreDC(dc,saved);
 }
 
 static void refresh_list(void) {
@@ -465,7 +510,8 @@ static LRESULT CALLBACK list_input(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR 
             SendMessage(h,LB_GETITEMRECT,LOWORD(item),(LPARAM)&line);
             int y=GET_Y_LPARAM(lp)-line.top;
             if (y<0 || y>=line.bottom-line.top) return r;
-            if (GET_X_LPARAM(lp)>bounds.right-144 && y>=16 && y<=62) copy_entry(selected[LOWORD(item)]);
+            UINT dpi=window_dpi(h);
+            if (GET_X_LPARAM(lp)>bounds.right-px(144,dpi) && y>=px(16,dpi) && y<=px(62,dpi)) copy_entry(selected[LOWORD(item)]);
             else open_entry(LOWORD(item));
         }
         return r;
@@ -487,20 +533,25 @@ static void button(HWND h,int id,const WCHAR *s) {
     SetWindowSubclass(b,hover_button,52,0);
     SendMessage(b,WM_SETFONT,(WPARAM)bold,FALSE);
 }
-static void layout(HWND h,int w,int height) {
-    int roww=w-227, holdw=roww*32/100, keyw=roww*30/100, dictw=roww*16/100;
-    MoveWindow(GetDlgItem(h,PERSONAL),185,16,dictw,40,TRUE);
-    MoveWindow(GetDlgItem(h,PTT),193+dictw,16,holdw,40,TRUE);
-    MoveWindow(GetDlgItem(h,MORE),w-402,height-42,105,36,TRUE);
-    MoveWindow(GetDlgItem(h,METRICS),w-289,height-42,120,36,TRUE);
-    int keys=201+dictw+holdw;
-    MoveWindow(GetDlgItem(h,SETTINGS),keys+keyw+8,16,w-keys-keyw-36,40,TRUE);
-    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),keys,16,keyw,40,TRUE);
-    MoveWindow(GetDlgItem(h,RECORD),w-225,103,170,48,TRUE);
-    MoveWindow(GetDlgItem(h,FILE_BUTTON),w-198,258,170,40,TRUE);
-    MoveWindow(GetDlgItem(h,CLEAR),w-161,height-42,133,36,TRUE);
-    MoveWindow(filter,254,267,w-479,23,TRUE);
-    MoveWindow(list,30,314,w-60,height-363,TRUE);
+static void place(HWND child,int x,int y,int w,int h,UINT d) {
+    MoveWindow(child,px(x,d),px(y,d),px(w,d),px(h,d),TRUE);
+}
+static void layout(HWND h,int width,int height) {
+    UINT d=window_dpi(h);
+    int w=dip(width,d),bottom=dip(height,d);
+    int roww=w-262, holdw=roww*33/100, keyw=roww*29/100, dictw=roww*16/100;
+    place(GetDlgItem(h,PERSONAL),210,16,dictw,40,d);
+    place(GetDlgItem(h,PTT),218+dictw,16,holdw,40,d);
+    int keys=226+dictw+holdw;
+    place(GetDlgItem(h,SETTINGS),keys+keyw+8,16,w-keys-keyw-36,40,d);
+    place(GetDlgItem(h,HOTKEY_BUTTON),keys,16,keyw,40,d);
+    place(GetDlgItem(h,MORE),w-402,bottom-42,105,36,d);
+    place(GetDlgItem(h,METRICS),w-289,bottom-42,120,36,d);
+    place(GetDlgItem(h,RECORD),w-225,103,170,48,d);
+    place(GetDlgItem(h,FILE_BUTTON),w-198,258,170,40,d);
+    place(GetDlgItem(h,CLEAR),w-161,bottom-42,133,36,d);
+    place(filter,254,267,w-479,23,d);
+    place(list,30,314,w-60,max(0,bottom-363),d);
 }
 
 static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
@@ -525,11 +576,20 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         SendMessage(filter,EM_SETCUEBANNER,TRUE,(LPARAM)L"Поиск по тексту");
         list=CreateWindow(L"LISTBOX",NULL,WS_CHILD|WS_TABSTOP|WS_VSCROLL|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,
             0,0,1,1,h,(HMENU)RESULTS,GetModuleHandle(NULL),NULL);
-        SendMessage(list,LB_SETITEMHEIGHT,0,78);
+        resize_fonts(h);
         SetWindowSubclass(list,list_input,1,0);
         return 0;
-    case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)lp)->ptMinTrackSize=(POINT){735,585}; return 0;
+    case WM_GETMINMAXINFO: {
+        UINT d=window_dpi(h);
+        ((MINMAXINFO *)lp)->ptMinTrackSize=(POINT){px(780,d),px(535,d)}; return 0;
+    }
+    case WM_DPICHANGED: {
+        RECT *area=(RECT *)lp;
+        SetWindowPos(h,NULL,area->left,area->top,area->right-area->left,area->bottom-area->top,SWP_NOZORDER|SWP_NOACTIVATE);
+        resize_fonts(h);
+        InvalidateRect(h,NULL,FALSE);
+        return 0;
+    }
     case WM_SIZE:
         if (wp!=SIZE_MINIMIZED) layout(h,LOWORD(lp),HIWORD(lp));
         return 0;
@@ -582,7 +642,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         SetBkColor((HDC)wp,TINT); SetTextColor((HDC)wp,INK); SetDCBrushColor((HDC)wp,TINT);
         return (LRESULT)GetStockObject(DC_BRUSH);
     case WM_CTLCOLORLISTBOX: return (LRESULT)paper_brush();
-    case WM_MEASUREITEM: ((MEASUREITEMSTRUCT *)lp)->itemHeight=78; return TRUE;
+    case WM_MEASUREITEM: ((MEASUREITEMSTRUCT *)lp)->itemHeight=px(78,window_dpi(h)); return TRUE;
     case WM_DRAWITEM:
         if (wp==RESULTS) row((DRAWITEMSTRUCT *)lp);
         else style_button((DRAWITEMSTRUCT *)lp,wp==RECORD);
@@ -595,8 +655,11 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         HDC buf=CreateCompatibleDC(dc);
         HBITMAP image=CreateCompatibleBitmap(dc,r.right,ps.rcPaint.bottom);
         HGDIOBJ old=SelectObject(buf,image);
-        if (ps.rcPaint.top>=76 && ps.rcPaint.bottom<=178) banner(buf,r.right);
+        UINT d=window_dpi(h);
+        int saved=logical_canvas(buf,d);
+        if (ps.rcPaint.top>=px(76,d) && ps.rcPaint.bottom<=px(178,d)) banner(buf,dip(r.right,d));
         else paint(h,buf);
+        RestoreDC(buf,saved);
         BitBlt(dc,0,ps.rcPaint.top,r.right,ps.rcPaint.bottom-ps.rcPaint.top,buf,0,ps.rcPaint.top,SRCCOPY);
         SelectObject(buf,old); DeleteObject(image); DeleteDC(buf);
         EndPaint(h,&ps);
@@ -625,7 +688,7 @@ BOOL home_message(MSG *msg) {
 static void invalidate_banner(void) {
     if (!home) return;
     RECT r; GetClientRect(home,&r);
-    r.top=76; r.bottom=178;
+    r.top=px(76,window_dpi(home)); r.bottom=px(178,window_dpi(home));
     InvalidateRect(home,&r,FALSE);
 }
 
@@ -693,7 +756,8 @@ BOOL show_home(void) {
         wc.lpszClassName=L"BloodASRHome";
         if (!RegisterClass(&wc)) return FALSE;
         RECT r; SystemParametersInfo(SPI_GETWORKAREA,0,&r,0);
-        int width=min(945,r.right-r.left-20),height=min(735,r.bottom-r.top-15);
+        UINT dpi=GetDpiForSystem();
+        int width=min(px(1010,dpi),r.right-r.left-20),height=min(px(760,dpi),r.bottom-r.top-15);
         home=CreateWindow(wc.lpszClassName,L"BloodASR   ·   Расшифровки",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
             (r.left+r.right-width)/2,(r.top+r.bottom-height)/2,width,height,NULL,NULL,wc.hInstance,NULL);
         if (!home) return FALSE;
@@ -708,5 +772,6 @@ void home_close(void) {
     if (home) DestroyWindow(home);
     if (mark) DestroyIcon(mark);
     for (int i=0;i<8;i++) if (icons[i]) DestroyIcon(icons[i]);
+    if (searchfont) DeleteObject(searchfont);
     DeleteObject(small); DeleteObject(normal); DeleteObject(bold); DeleteObject(large); DeleteObject(number); DeleteObject(glyph);
 }

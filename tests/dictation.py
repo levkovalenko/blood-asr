@@ -241,7 +241,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 dc=getdc(panel)
                 try:
                     background=pixel(dc,16,75)
-                    stop_color=pixel(dc,512,24)
+                    assert bounds(panel,c.byref(rect))
+                    stop_color=pixel(dc,rect.right-rect.left-127,24)
                 finally:
                     releasedc(panel,dc)
                 assert background==0x221a20,hex(background)
@@ -250,6 +251,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 samples+=1
                 time.sleep(.025)
             print("PASS: overlay stable",samples,"samples, max UI ping",round(worst*1000),"ms",flush=True)
+        desktop=w.RECT()
+        assert u.SystemParametersInfoW(48,0,c.byref(desktop),0)
+        assert bounds(panel,c.byref(rect)) and desktop.right-rect.right==24 and desktop.bottom-rect.bottom==24
+        print("PASS: overlay bottom right with 24 px work area insets at 96 DPI",flush=True)
         stable_record(.75,repeat=True)
         for k in (32,18,17):
             key(k,0,2,0)
@@ -337,7 +342,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 point(207)
                 wait("collapse",lambda:bounds(panel,c.byref(rect)) and rect.bottom-rect.top==54)
                 point(207)
-                wait("expand",lambda:bounds(panel,c.byref(rect)) and rect.bottom-rect.top==138)
+                wait("expand",lambda:bounds(panel,c.byref(rect)) and rect.bottom-rect.top==162)
                 point(165)
                 time.sleep(.55)
                 point(165)

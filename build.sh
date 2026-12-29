@@ -32,17 +32,18 @@ mkdir "$dir/obj"
     x86_64-w64-mingw32-clang -std=c11 -Oz -fwrapv -DWEBRTC_WIN -I../vad/cbits -c ../vad/cbits/webrtc/common_audio/{vad,signal_processing}/*.c
 )
 x86_64-w64-mingw32-windres -c 65001 -i win/panel.rc -o "$dir/panel.o"
+x86_64-w64-mingw32-clang++ -std=c++17 -Oz -fno-exceptions -fno-rtti -c win/paint.cpp -o "$dir/obj/paint.o"
 "$cc" -I"$vad/cbits" -I"$dir" -std=c17 -Wall -Wextra -Werror -fsyntax-only win/*.c
 "$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mwindows -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
-  -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
+  -lgdiplus -lshcore -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o "$dir/BloodASR.exe"
 if [[ "${BUILD_UI_TEST:-}" == 1 ]]; then
 "$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   -DBLOOD_NETWORK_FIXTURE tests/desktop.c "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mconsole -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
-  -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
+  -lgdiplus -lshcore -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o out/desktop-test.exe
 sources=(tests/test_audio.c tests/test_files.c tests/test_meeting.c)
 for f in win/*.c; do
@@ -51,7 +52,7 @@ done
 "$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" "${sources[@]}" \
   -mwindows -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
-  -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
+  -lgdiplus -lshcore -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o out/dictation-test.exe
 fi
 mv "$dir/BloodASR.exe" out/

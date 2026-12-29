@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <commctrl.h>
 #include <psapi.h>
+#include <shellscalingapi.h>
 #include <stdio.h>
 
 #define TRAY_EVENT (WM_APP + 20)
@@ -149,7 +150,8 @@ static void menu(void) {
     PostMessage(window, WM_NULL, 0, 0);
 }
 
-static HFONT subfont;
+static HFONT subfont,detailfont,symbolfont;
+static UINT panel_dpi=96;
 static WCHAR words_live[500];
 static int levels[15];
 static BOOL has_preview;
@@ -187,7 +189,7 @@ static POINT grip;
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static struct { int x,y,placed,compact; } position;
 static void remember_panel(void) {
-    RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Panel",REG_BINARY,&position,sizeof position);
+    RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"PanelV2",REG_BINARY,&position,sizeof position);
 }
 void reset_panel(void) {
     ZeroMemory(&position,sizeof position);
@@ -206,14 +208,17 @@ static void position_panel(HWND h) {
     GetMonitorInfo(display,&mon);
     RECT work=mon.rcWork;
     BOOL compact=position.compact && tone<=2;
-    int width=min(compact?460:640,work.right-work.left-20),height=compact?54:138;
+    UINT dx=96,dy=96;
+    if (FAILED(GetDpiForMonitor(display,MDT_EFFECTIVE_DPI,&dx,&dy))) dx=GetDpiForSystem();
+    panel_dpi=dx;
+    int width=min(px(compact?444:512,dx),work.right-work.left-px(20,dx)),height=px(compact?54:162,dx);
     if (pos.x==INT_MIN) {
-        pos.x=work.right-width-24;
-        pos.y=work.bottom-height-28;
+        pos.x=work.right-width-px(24,dx);
+        pos.y=work.bottom-height-px(24,dx);
     }
     int x=max(work.left,min(work.right-width,pos.x)),y=max(work.top,min(work.bottom-height,pos.y));
     if (width!=old.right-old.left || height!=old.bottom-old.top) {
-        int diameter=compact?52:38;
+        int diameter=px(compact?52:38,dx);
         HRGN clip=CreateRoundRectRgn(0,0,width+1,height+1,diameter,diameter);
         if (clip && !SetWindowRgn(h,clip,FALSE)) DeleteObject(clip);
     }
@@ -222,7 +227,8 @@ static void position_panel(HWND h) {
 }
 static int panel_hit(HWND h,LPARAM lp) {
     RECT r; GetClientRect(h,&r);
-    int x=(short)LOWORD(lp),y=(short)HIWORD(lp);
+    r.right=dip(r.right,panel_dpi);
+    int x=dip((short)LOWORD(lp),panel_dpi),y=dip((short)HIWORD(lp),panel_dpi);
     if (y<8 || y>45) return 0;
     if (x>=r.right-49 && x<=r.right-8) return 2;
     if (tone<=2 && x>=r.right-228 && x<r.right-187) return 4;
@@ -245,31 +251,38 @@ static void paint_overlay(HWND h) {
         overlay_dirty=TRUE;
     }
     HDC mem=overlay_dc;
-    COLORREF base=RGB(32,26,34), white=RGB(255,251,249);
-    COLORREF accent=tone==1?RGB(255,107,130):tone==3?RGB(255,185,127):tone==2?RGB(212,197,255):RGB(111,227,185);
-    draw_box(mem,(RECT){0,0,r.right,r.bottom<60?r.bottom:49},base,0);
-    WCHAR top[360];
+    int saved=logical_canvas(mem,panel_dpi);
+    r.right=dip(r.right,panel_dpi); r.bottom=dip(r.bottom,panel_dpi);
+    COLORREF base=RGB(32,26,34),white=RGB(255,251,249),muted=RGB(196,180,197);
+    BOOL paused=tone==1 && is_paused(),compact=r.bottom<60;
+    BOOL llm=tone==2 && !wcsncmp(caption,L"LLM",3);
+    COLORREF accent=tone==1?(paused?RGB(249,194,116):RGB(255,92,124)):tone==3?RGB(255,177,106):
+        tone==2?RGB(212,197,255):RGB(111,227,185);
+    draw_box(mem,(RECT){0,0,r.right,compact?r.bottom:54},base,0);
+    UINT line=DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX;
+    const WCHAR *symbol=tone==1?(paused?L"\uE769":L"\uE720"):tone==2?(llm?L"\uE70F":L"\uE9D9"):
+        tone==3?L"\uE7BA":L"\uE73E";
+    draw_box(mem,(RECT){13,9,47,43},tone==1?RGB(83,32,51):RGB(61,50,68),17);
+    draw_label(mem,symbolfont,symbol,(RECT){13,9,47,43},accent,line|DT_CENTER);
+    WCHAR top[256];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
-        swprintf(top,COUNT(top),L"%02lu:%02lu     %ls",t/60,t%60,is_paused()?L"На паузе":no_signal?L"Нет сигнала · проверьте микрофон":caption);
-    } else swprintf(top,COUNT(top),L"%.320ls",caption);
-    for (int i=0;i<11;i++) {
-        int amp=tone==1 ? min(13,2+levels[i+4]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
-        amp=max(2,amp);
-        int x=22+i*5;
-        draw_box(mem,(RECT){x,27-amp,x+3,27+amp},accent,2);
+        swprintf(top,COUNT(top),L"%ls   %02lu:%02lu",paused?L"Пауза":no_signal?L"Нет сигнала":L"Запись",t/60,t%60);
+    } else swprintf(top,COUNT(top),L"%.230ls",tone==2?opening_mic?L"Микрофон…":llm?L"Корректирую · LLM":L"Распознаю · ASR":caption);
+    int pad=tone==1?230:tone==2?230:tone==3 && failed_count()?175:50;
+    draw_label(mem,subfont,top,(RECT){58,5,r.right-pad,47},accent,line);
+    if ((tone==1 || tone==2) && !compact) {
+        int start=tone==1?180:r.right-173;
+        for (int i=0;i<15;i++) {
+            int amp=tone==1?(paused?1:min(14,2+levels[i]/8)):max(2,12-2*abs(((ticks%22)-4)-i));
+            int x=start+i*5;
+            draw_box(mem,(RECT){x,26-amp,x+3,26+amp},accent,2);
+        }
     }
-    UINT line=DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX;
-    int pad=tone<=2?230:tone==3 && failed_count()?175:50;
-    if (tone==1 && r.bottom<60 && !is_paused() && !no_signal) {
-        DWORD t=audio_ms()/1000;
-        swprintf(top,COUNT(top),L"%02lu:%02lu  Запись",t/60,t%60);
-    }
-    draw_label(mem,subfont,top,(RECT){88,6,r.right-pad,46},accent,line);
     if (tone<=2) {
         RECT fold={r.right-224,9,r.right-190,43};
         if (hover_action==4) draw_box(mem,fold,RGB(81,63,79),9);
-        draw_label(mem,font,r.bottom<60?L"⌄":L"⌃",fold,white,line|DT_CENTER);
+        draw_label(mem,symbolfont,compact?L"\uE70D":L"\uE70E",fold,white,line|DT_CENTER);
     }
     if (tone==3 && failed_count()) {
         RECT retry={r.right-168,9,r.right-56,43};
@@ -279,17 +292,34 @@ static void paint_overlay(HWND h) {
     if (tone==1) {
         RECT pause={r.right-182,9,r.right-148,43};
         draw_box(mem,pause,hover_action==3?RGB(104,82,99):RGB(66,51,65),10);
-        draw_label(mem,subfont,is_paused()?L"▶":L"Ⅱ",pause,white,line|DT_CENTER);
+        draw_label(mem,symbolfont,is_paused()?L"\uE768":L"\uE769",pause,white,line|DT_CENTER);
         RECT stop={r.right-139,9,r.right-56,43};
         draw_box(mem,stop,hover_action==1?RGB(236,57,90):RGB(191,31,66),10);
         draw_label(mem,subfont,L"Стоп",stop,white,line|DT_CENTER);
     }
     RECT close={r.right-46,9,r.right-12,43};
     if (hover_action==2) draw_box(mem,close,RGB(94,71,86),10);
-    draw_label(mem,font,L"×",close,white,line|DT_CENTER);
+    draw_label(mem,symbolfont,L"\uE711",close,muted,line|DT_CENTER);
     if (overlay_dirty && r.bottom>60) {
-        draw_box(mem,(RECT){0,49,r.right,r.bottom},base,0);
-        RECT body={22,51,r.right-22,r.bottom-12};
+        draw_box(mem,(RECT){0,54,r.right,r.bottom},base,0);
+        draw_box(mem,(RECT){18,126,r.right-18,127},RGB(62,50,64),0);
+        const WCHAR *hint=tone==1?(paused?L"Звук на паузе":no_signal?L"Проверьте микрофон":
+            voice_command()?L"Голосовая правка":shortcut_action(recording_id)==HOLD_START?L"Отпустите клавишу для отправки":
+            has_preview?L"Черновик":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":L"Жду ответ сервера"):
+            tone==3?L"Проверьте запись":L"BloodASR";
+        draw_label(mem,detailfont,hint,(RECT){20,128,r.right-186,159},muted,line);
+        if (tone<=2) {
+            int left=r.right-176;
+            const WCHAR *stage[3]={L"Звук",L"ASR",L"LLM"};
+            int current=tone==1 || opening_mic?0:llm?2:1;
+            for (int j=0;j<3;j++) {
+                int x=left+j*54;
+                COLORREF ink=j==current?accent:j<current?RGB(120,226,194):RGB(154,141,159);
+                draw_box(mem,(RECT){x,141,x+6,147},ink,3);
+                draw_label(mem,detailfont,j==2 && !editor.enabled?L"Текст":stage[j],(RECT){x+10,128,x+54,159},ink,line);
+            }
+        }
+        RECT body={20,56,r.right-20,122};
         const WCHAR *s=words_live;
         HGDIOBJ prev=SelectObject(mem,font);
         size_t left=0,right=wcslen(s);
@@ -311,6 +341,7 @@ static void paint_overlay(HWND h) {
         SelectObject(mem,prev);
         overlay_dirty=FALSE;
     }
+    RestoreDC(mem,saved);
     RECT p=ps.rcPaint;
     BitBlt(dc,p.left,p.top,p.right-p.left,p.bottom-p.top,mem,p.left,p.top,SRCCOPY);
     EndPaint(h,&ps);
@@ -330,10 +361,11 @@ static void tick_overlay(void) {
     ticks=(ticks+1)%120;
     if (tone==1) {
         if (audio_level()>1) audio_seen=GetTickCount64();
-        no_signal=GetTickCount64()-audio_seen>2300;
+        BOOL silent=!is_paused() && GetTickCount64()-audio_seen>2300;
+        if (no_signal!=silent) { no_signal=silent; overlay_dirty=TRUE; InvalidateRect(window,NULL,FALSE); }
         home_level();
     }
-    RECT header={0,0,660,49};
+    RECT header={0,0,px(530,panel_dpi),px(54,panel_dpi)};
     InvalidateRect(window,&header,FALSE);
 }
 
@@ -361,6 +393,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (w == 43) tick_overlay();
         return 0;
     case WM_CLOSE: PostQuitMessage(0); return 0;
+    case WM_DISPLAYCHANGE: if (IsWindowVisible(h)) position_panel(h); return 0;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_ERASEBKGND: return 1;
     case WM_LBUTTONDOWN:
@@ -460,7 +493,7 @@ void ow_status(int mode,const char *text,size_t len) {
         recorded_text=FALSE;
         ZeroMemory(levels,sizeof levels);
         swprintf(caption,COUNT(caption),voice_command()?L"Скажите, как изменить выделение":L"Запись   ·   %.95ls",recording_key(recording_id));
-        wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
+        wcscpy(words_live,config.enabled?L"Говорите…":L"Превью выключено. Текст появится после записи.");
     } else if (mode==5) {
         note_draft();
         keep_tail(msg);
@@ -469,11 +502,11 @@ void ow_status(int mode,const char *text,size_t len) {
         mode=1;
     } else if (mode==7) {
         swprintf(caption,COUNT(caption),L"%.180ls",msg);
-        if (!has_preview) wcscpy(words_live,L"Запись продолжается. Готовый текст появится после ответа ASR.");
+        if (!has_preview) wcscpy(words_live,L"Запись продолжается…");
         mode=1;
     } else {
         swprintf(caption,COUNT(caption),L"%.230ls",msg);
-        if (mode==2 && !has_preview) wcscpy(words_live,L"Жду ответ сервера. Текст появится автоматически.");
+        if (mode==2 && !has_preview) wcscpy(words_live,L"Распознаю вашу речь…");
         if (mode>=3 && !recorded_text) {
             keep_tail(msg);
             wcscpy(caption,mode==3?L"BloodASR    ·    Внимание":L"BloodASR");
@@ -501,7 +534,7 @@ void ow_status(int mode,const char *text,size_t len) {
     }
     // Never present private transcript content over other windows in quiet mode.
     if (mask_body) wcscpy(words_live,L"Откройте BloodASR для проверки настроек.");
-    if (!IsWindowVisible(window) || (position.compact && (previous_tone<=2)!=(tone<=2)))
+    if (!IsWindowVisible(window) || opening_mic || (position.compact && (previous_tone<=2)!=(tone<=2)))
         position_panel(window);
     overlay_dirty=TRUE;
     InvalidateRect(window,NULL,FALSE);
@@ -573,15 +606,17 @@ int ow_open(void) {
     }
     SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
     DWORD pos_bytes=sizeof position;
-    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"Panel",RRF_RT_REG_BINARY,NULL,&position,&pos_bytes)!=ERROR_SUCCESS ||
+    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"PanelV2",RRF_RT_REG_BINARY,NULL,&position,&pos_bytes)!=ERROR_SUCCESS ||
         pos_bytes!=sizeof position) ZeroMemory(&position,sizeof position);
     preferences_init();
     extras_init();
     recovery_init();
     load_microphone();
     init_shortcut(window);
-    font=make_font(19,FW_NORMAL);
-    subfont=make_font(15,FW_SEMIBOLD);
+    font=make_font(18,FW_NORMAL);
+    subfont=make_font(16,FW_SEMIBOLD);
+    detailfont=make_font(13,FW_NORMAL);
+    symbolfont=CreateFont(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe MDL2 Assets");
     history_init();
     startup_status("loading-settings", 0);
     BOOL configured = load_settings();
@@ -741,7 +776,7 @@ int ow_next(int next_phase) {
                     return 0;
                 }
                 if (msg.wParam==PAUSE_INPUT) {
-                    if (phase==1) pause_capture();
+                    if (phase==1) { pause_capture(); overlay_dirty=TRUE; audio_seen=GetTickCount64(); InvalidateRect(window,NULL,FALSE); }
                     continue;
                 }
                 if (msg.wParam==RETRY_AUDIO && !phase && !settings_dialog && !final_busy() && retry_failed()) return 14;
@@ -879,10 +914,11 @@ void ow_close(void) {
     release_extra();
     release_shortcut();
     home_close();
-    DeleteObject(subfont);
+    DeleteObject(subfont); DeleteObject(detailfont); DeleteObject(symbolfont);
     DestroyWindow(window);
     discard_surface();
     DeleteObject(font);
+    paint_shutdown();
     CloseHandle(singleton);
     SecureZeroMemory(&config, sizeof config);
     SecureZeroMemory(&editor, sizeof editor);
