@@ -17,7 +17,7 @@ typedef struct {
     DWORD error,elapsed;
     BOOL llm;
 } Job;
-static Job *jobs[3];
+static Job *jobs[5];
 
 static BOOL canceled(Job *job) {
     return InterlockedCompareExchange(&job->canceled, 0, 0) != 0;
@@ -114,7 +114,7 @@ static int launch(int slot, const Settings *endpoint, const char *boundary, size
     j->llm = !len && !j->catalog;
     j->length = (DWORD)size;
     j->settings = *endpoint;
-    j->preview = slot != 1;
+    j->preview = slot==0 || slot==2;
     WCHAR delim[71] = {0};
     for (size_t n=0; n<len; n++) delim[n] = (WCHAR)boundary[n];
     const WCHAR *type = j->catalog ? L"Accept: application/json" :
@@ -151,6 +151,17 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     return code;
 }
 int ow_submit(int slot, const char *boundary, size_t len, const uint8_t *data, size_t size) {
+    if (slot==1 && len && file_active()) {
+        int prior=claim_prefetch();
+        if (prior) {
+            response_ready(prior);
+            if (jobs[prior] && !canceled(jobs[prior]) && !jobs[1]) {
+                jobs[1]=jobs[prior];
+                jobs[prior]=NULL;
+                return 1;
+            }
+        }
+    }
     if (slot==2) {
         const Settings *settings=probe_settings(len!=0);
         return settings && launch(2,settings,boundary,len,data,size);
@@ -166,4 +177,11 @@ BOOL load_models(const Settings *settings) {
 void cancel_models(void) {
     if (jobs[2]) InterlockedExchange(&jobs[2]->canceled, 1);
     response_ready(2);
+}
+
+void cancel_ahead(void) {
+    for (int i=3;i<5;i++) {
+        if (jobs[i]) InterlockedExchange(&jobs[i]->canceled,1);
+        response_ready(i);
+    }
 }

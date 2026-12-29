@@ -150,7 +150,7 @@ jobs:
           path: out/ui/*.bmp
           retention-days: 5
       - name: Windows end to end dictation through WinHTTP
-        timeout-minutes: 2
+        timeout-minutes: 4
         shell: pwsh
         working-directory: out/ui
         run: |

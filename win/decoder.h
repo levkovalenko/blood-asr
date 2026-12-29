@@ -2,7 +2,7 @@
 #include "platform.h"
 
 typedef struct Decoder Decoder;
-Decoder *decoder_start(const WCHAR *input);
+Decoder *decoder_start(const WCHAR *input,uint64_t skip);
 void decoder_close(Decoder *d);
 BOOL decoder_ready(Decoder *d);
 void decoder_resume(Decoder *d);

@@ -6,6 +6,8 @@ extern service Desktop {
     fn models(code: i32, names: [u8]) = "ow_models"
     fn select_file() -> i32 = "ow_select_file"
     fn read_file(mut buf: [u8]) -> i32 = "ow_read_file"
+    fn prefetch(mut buf: [u8]) -> i32 = "ow_prefetch"
+    fn prefetch_slot() -> i32 = "ow_prefetch_slot"
     fn save_part(raw: i32, data: [u8]) -> i32 = "ow_save_part"
     fn advance() = "ow_advance"
     fn end_file(success: i32, message: [u8]) = "ow_end_file"
@@ -54,7 +56,8 @@ fn begin() -> Session needs { Desktop } {
 }
 
 fn send(s: Session, from: u64, preview: bool) -> bool needs { Desktop } {
-    let body = multipart(s.pcm.view_range(from, s.pcm.len()), s.model, s.lang, preview)
+    let speakers = s.file && option(7) == "speakers"
+    let body = audio_body(s.pcm.view_range(from, s.pcm.len()), s.model, s.lang, preview, speakers)
     Desktop.submit(if preview { 0 } else { 1 }, BOUNDARY, body) != 0
 }
 
@@ -240,6 +243,10 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32, checking: i32) 
             }
         }
     }
+    if s.file && option(7) == "speakers" && code == 200 {
+        result = speaker_text(payload)
+        silence = false
+    }
     if result == "" && !silence {
         let msg = failure("ASR", code)
         if s.file {
@@ -357,6 +364,14 @@ fn run() needs { Desktop } {
             handle_reply(mut s, mut history, 1, 0)
         } else if event == 9 && s.phase == .Idle {
             s = start_file()
+        } else if event == 15 && s.file {
+            let cap = 60 * BYTES_PER_SEC
+            let part = std.bytes.Bytes.zeroed(cap)
+            let n = Desktop.prefetch(mut part.slice_mut(0, cap))
+            if n > 0 {
+                let body = audio_body(part.view_range(0, n.to_u64()), s.model, s.lang, false, option(7) == "speakers")
+                let _submitted = Desktop.submit(Desktop.prefetch_slot(), BOUNDARY, body)
+            }
         } else if event == 10 && s.phase == .Reading {
             next_batch(mut s)
         } else if event == 26 || event == 27 {

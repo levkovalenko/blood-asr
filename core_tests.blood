@@ -116,3 +116,16 @@ test "discovery extracts only usable model IDs" {
     assert model_list(json) == "org/name\nqwen"
     assert model_list("invalid") == ""
 }
+test "speaker export uses labels from the server and rejects unlabelled text" {
+    let example = r#"{"segments":[{"speaker":"A","text":" Привет "},{"speaker":"B","text":"Да!"}]}"#
+    assert speaker_text(example) == "A: Привет\nB: Да!"
+    assert speaker_text(r#"{"text":"no labels"}"#) == ""
+    let packet = audio_body(b"data", "model", "ru", false, true)
+    assert std.text.from_utf8_lossy(packet).contains("diarized_json")
+}
+
+test "personal instructions cannot turn transcript into a system message" {
+    let req = std.json.decode<ChatRequest>(personal_request("qwen", "голос", "Стиль переписки"))?
+    assert req.messages[0].content.ends_with("Стиль переписки")
+    assert req.messages[1].role == "user" && req.messages[1].content == "голос"
+}

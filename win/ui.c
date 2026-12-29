@@ -684,6 +684,7 @@ int ow_next(int next_phase) {
                 if (response_ready(1)) { behind=phase==1; return 7; }
                 if (response_ready(0)) return 6;
                 if (phase == 3 && file_ready()) return 10;
+                if (phase==2 && prefetch_ready()) return 15;
                 if (phase == 1) return 2;
             }
         }

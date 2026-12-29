@@ -188,3 +188,5 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     return status[slot];
 }
 uint64_t ow_rewrite(const char *text,size_t n,char *out,size_t cap) { (void)text; (void)n; (void)out; (void)cap; return 0; }
+int ow_prefetch(uint8_t *buf,size_t cap) { (void)buf; (void)cap; return 0; }
+int ow_prefetch_slot(void) { return 0; }

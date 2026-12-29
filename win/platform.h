@@ -143,3 +143,6 @@ WCHAR *history_raw(int index);
 void show_metrics(HWND parent);
 DWORD first_draft(void);
 void note_draft(void);
+BOOL prefetch_ready(void);
+int claim_prefetch(void);
+void cancel_ahead(void);

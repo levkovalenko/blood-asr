@@ -29,3 +29,5 @@ void ow_settle(int action);
 void ow_stop_input(void);
 void ow_original(const char *text,size_t n);
 uint64_t ow_rewrite(const char *text,size_t n,char *out,size_t cap);
+int ow_prefetch(uint8_t *buf,size_t cap);
+int ow_prefetch_slot(void);

@@ -41,7 +41,7 @@ static int editor_child(void) {
     CHECK(h);
     SetProp(h,L"BloodASRTest",(HANDLE)1);
     SetForegroundWindow(h); SetFocus(h);
-    for (int i=0; i<240 && IsWindow(h); ++i) pump();
+    for (int i=0; i<1000 && IsWindow(h); ++i) pump();
     return 0;
 }
 
@@ -62,6 +62,17 @@ static void CALLBACK try_shortcut(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     GetDlgItemText(d,406,caption,COUNT(caption));
     CHECK(!wcscmp(caption,L"F8"));
     snapshot(d,"shortcut.bmp");
+    PostMessage(d,WM_COMMAND,IDOK,0);
+}
+
+static void CALLBACK style_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
+    (void)h; (void)msg; (void)time;
+    KillTimer(NULL,timer);
+    HWND d=FindWindow(L"#32770",L"Словарь и стиль");
+    CHECK(d && GetDlgItem(d,801));
+    SetDlgItemText(d,801,L"север = Север\r\nсевер тест = ST");
+    CheckDlgButton(d,804,!dark_theme());
+    snapshot(d,"personal.bmp");
     PostMessage(d,WM_COMMAND,IDOK,0);
 }
 
@@ -157,6 +168,21 @@ int main(int argc, char **argv) {
     CHECK(ow_deliver("copy",4,0)==2 && entry_count==5);
     config.options|=NO_HISTORY;
     CHECK(history_add(L"private",1,FALSE) && entry_count==5);
+    config.options=INSERT_TEXT;
+    CHECK(history_record(L"После",L"До",(Metrics){2200,2030,120,380,1,1}));
+    history_init();
+    WCHAR *original=history_raw(0);
+    CHECK(original && !wcscmp(original,L"До") && entries[0].stats.llm==380 && entries[0].stats.changed);
+    free(original);
+    CHECK(SetTimer(NULL,0,180,style_test)); personalize(app);
+    snapshot(app,"dark.bmp");
+    CHECK(dark_theme());
+    char out[160]={0};
+    const char sample[]="Север тест, севера, СЕВЕР";
+    CHECK(ow_rewrite(sample,strlen(sample),out,sizeof out)>0 && !strcmp(out,"ST, севера, Север"));
+    CHECK(SetTimer(NULL,0,180,style_test)); personalize(app);
+    CHECK(!dark_theme());
+    puts("PASS: longest whole-word replacement, original and metrics round trip, dark and light");
     while (entry_count) CHECK(history_remove(0));
     history_init(); CHECK(entry_count==0);
     puts("PASS: Unicode clipboard, external edit paste, focus loss and history removal");

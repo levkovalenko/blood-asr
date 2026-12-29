@@ -33,11 +33,15 @@ fn safe_field(value: str) -> bool {
 }
 
 fn multipart(pcm: [u8], model: str, lang: str, preview: bool) -> std.bytes.Bytes {
+    audio_body(pcm, model, lang, preview, false)
+}
+
+fn audio_body(pcm: [u8], model: str, lang: str, preview: bool, speakers: bool) -> std.bytes.Bytes {
     let name = if preview { "preview.wav" } else { "recording.wav" }
     let body = std.bytes.Bytes.with_capacity(pcm.len() + 2048)
     field(mut body, "model", model)
     if lang != "" { field(mut body, "language", lang) }
-    field(mut body, "response_format", "json")
+    field(mut body, "response_format", if speakers { "diarized_json" } else { "json" })
     body.push_str("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\nContent-Type: audio/wav\r\n\r\n")
     wav(mut body, pcm)
     body.push_str("\r\n--$BOUNDARY--\r\n")
@@ -59,4 +63,23 @@ fn append_preview(previous: str, fragment: str) -> str {
     if value.len() <= 20000 { return value }
     let start = value.floor_char_boundary(value.len() - 20000)
     value[start..].clone()
+}
+
+@derive(std.Json)
+struct SpeakerLine { speaker: str, text: str }
+@derive(std.Json)
+struct SpeakerReply { segments: Vec<SpeakerLine> }
+
+fn speaker_text(data: [u8]) -> str {
+    let decoded = std.json.decode_bytes<SpeakerReply>(data) ?? SpeakerReply { segments: Vec.new<SpeakerLine>() }
+    let output = ""
+    for line in decoded.segments {
+        if line.text.trim() != "" && safe_field(line.speaker) && !line.text.contains("\u{0}") {
+            if output != "" { output.push("\n") }
+            output.push(line.speaker)
+            output.push(": ")
+            output.push(line.text.trim())
+        }
+    }
+    output
 }

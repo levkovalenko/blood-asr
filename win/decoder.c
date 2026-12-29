@@ -15,7 +15,8 @@ struct Decoder {
     __typeof__(&MFCreateMediaType) make_type;
     uint64_t total_ms;
     int amount;
-    size_t used;
+    size_t used,limit;
+    uint64_t skip;
     uint8_t pcm[BLOCK_BYTES];
 };
 
@@ -40,9 +41,13 @@ static BOOL produce(Decoder *d, size_t count) {
 
 static BOOL push(Decoder *d, const BYTE *src, size_t n) {
     if (n % 2) return FALSE;
+    if (d->skip) {
+        size_t k=(size_t)min(d->skip,(uint64_t)n);
+        n-=k; src+=k; d->skip-=k;
+    }
     while (n && !closing(d)) {
-        if (d->used == BLOCK_BYTES && !produce(d, split_point(d->pcm))) return FALSE;
-        size_t count = min(n, BLOCK_BYTES-d->used);
+        if (d->used == d->limit && !produce(d,quiet_cut(d->pcm,d->limit))) return FALSE;
+        size_t count = min(n,d->limit-d->used);
         memcpy(d->pcm+d->used, src, count);
         d->used += count;
         src += count;
@@ -161,10 +166,12 @@ static unsigned __stdcall worker(void *arg) {
     return 0;
 }
 
-Decoder *decoder_start(const WCHAR *input) {
+Decoder *decoder_start(const WCHAR *input,uint64_t skip) {
     Decoder *d = calloc(1, sizeof *d);
     if (!d) return NULL;
     d->refs = 2;
+    d->skip=skip;
+    d->limit=(export_format()==2 || export_format()==3)?8*PCM_SECOND:BLOCK_BYTES;
     d->ready = CreateEvent(NULL, TRUE, FALSE, NULL);
     d->resume = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (d->ready && d->resume && wcslen(input) < COUNT(d->path)) {

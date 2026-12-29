@@ -308,6 +308,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 wait("two ordered results",lambda:txt(field).endswith("slowqueued"))
                 assert len(recordings)==4 and not scenario
                 print("PASS: PTT, second key, pause, compact panel, HTTP 503, same audio, repeated paste, ordered queue",flush=True)
+                expected=txt(field)
+                for i in range(100):
+                    token=f"[{i:03d}]"
+                    scenario.append(token)
+                    key(120,0,0,0)
+                    time.sleep(.26)
+                    key(120,0,2,0)
+                    expected+=token
+                    deadline=time.monotonic()+4
+                    while txt(field)!=expected and time.monotonic()<deadline: time.sleep(.02)
+                    assert txt(field)==expected,(i,ascii(txt(field)[-50:]),ascii(txt(ctrl(home,610))),len(scenario))
+                print("PASS: 100 consecutive PTT recordings through HTTP to the editor",process_stats(client),flush=True)
         finally:
             target.terminate()
             target.wait()

@@ -114,7 +114,7 @@ cleanup:
 static INT_PTR CALLBACK procedure(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (msg==WM_INITDIALOG) {
         style_dialog(dlg);
-        const WCHAR *fmt[]={L"Текст   ·   TXT",L"Markdown   ·   MD",L"Субтитры   ·   SRT",L"Субтитры   ·   VTT",L"Реплики   ·   JSON"};
+        const WCHAR *fmt[]={L"Текст   ·   TXT",L"Markdown   ·   MD",L"Субтитры   ·   SRT",L"Субтитры   ·   VTT",L"Спикеры   ·   TXT"};
         for (size_t i=0;i<COUNT(fmt);i++) SendDlgItemMessage(dlg,805,CB_ADDSTRING,0,(LPARAM)fmt[i]);
         SendDlgItemMessage(dlg,805,CB_SETCURSEL,export_format(),0);
         const WCHAR *streams[]={L"1 фрагмент",L"2 фрагмента",L"3 фрагмента"};
