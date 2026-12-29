@@ -116,6 +116,7 @@ jobs:
             Copy-Item out/signed/BloodASR.exe out/bundle/BloodASR.exe -Force
           }
           ./scripts/verify.ps1 -Version $env:VERSION -Mode $env:MODE
+          ./tests/startup.ps1
           Set-Content out/version.txt $env:VERSION -Encoding ascii
           python scripts/package.py $env:MODE
           if ($LASTEXITCODE) { throw 'Packaging failed' }
