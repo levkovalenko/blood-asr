@@ -14,6 +14,7 @@ static HANDLE singleton;
 static NOTIFYICONDATA icon;
 static HFONT font;
 static WCHAR caption[512];
+static WPARAM recording_id;
 static int phase, tone;
 static BOOL behind;
 BOOL is_background_result(void) { return behind; }
@@ -436,17 +437,17 @@ void ow_status(int mode,const char *text,size_t len) {
         has_preview=FALSE;
         recorded_text=FALSE;
         ZeroMemory(levels,sizeof levels);
-        swprintf(caption,COUNT(caption),voice_command()?L"Скажите, как изменить выделение":L"Запись   ·   %.95ls",shortcut_label);
+        swprintf(caption,COUNT(caption),voice_command()?L"Скажите, как изменить выделение":L"Запись   ·   %.95ls",recording_key(recording_id));
         wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
     } else if (mode==5) {
         note_draft();
         keep_tail(msg);
         has_preview=TRUE;
-        swprintf(caption,COUNT(caption),L"Черновик   ·   %.95ls",shortcut_label);
+        swprintf(caption,COUNT(caption),L"Черновик   ·   %.95ls",recording_key(recording_id));
         mode=1;
     } else if (mode==7) {
         swprintf(caption,COUNT(caption),L"%.180ls",msg);
-        if (!has_preview) wcscpy(words_live,L"Запись продолжается. Распознаю её целиком после остановки.");
+        if (!has_preview) wcscpy(words_live,L"Запись продолжается. Готовый текст появится после ответа ASR.");
         mode=1;
     } else {
         swprintf(caption,COUNT(caption),L"%.230ls",msg);
@@ -647,6 +648,7 @@ int ow_next(int next_phase) {
                 }
                 if (file_active()) continue;
                 if (phase!=1) {
+                    recording_id=key_action?msg.wParam:0;
                     reset_command();
                     if (key_action==EDIT_SELECTION)
                         trace_stage("edit.ready",phase?2:editor.enabled?1:0);

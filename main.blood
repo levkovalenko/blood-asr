@@ -258,6 +258,10 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32, checking: i32) 
     if s.file && option(7) == "speakers" && code == 200 {
         result = speaker_text(payload)
         silence = false
+        if result == "" {
+            let response = try std.json.decode_bytes<SpeakerReply>(payload)
+            if response is .Ok(lines) { silence = lines.segments.len() == 0 }
+        }
     }
     if result == "" && !silence {
         let msg = failure("ASR", code)

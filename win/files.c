@@ -10,7 +10,7 @@ static Decoder *source;
 static HWND panel;
 static HANDLE output[2];
 static WCHAR path[2][4096];
-static uint64_t processed, duration;
+static uint64_t processed, duration, resumed_from;
 static unsigned batch;
 static BOOL with_editor;
 static WCHAR *transcript;
@@ -191,7 +191,7 @@ int ow_select_file(void) {
         MessageBox(NULL, L"Не удалось открыть задачу расшифровки.", TITLE, MB_ICONERROR);
         return 0;
     }
-    processed=resume;
+    processed=resumed_from=resume;
     duration=batch=subtitle=0;
     used_chars=0;
     history_full=FALSE;
@@ -310,9 +310,9 @@ void ow_end_file(int success, const char *text, size_t len) {
     file_status(text, len);
     home_activity(0,L"",L"");
     if (success && (history_full || transcript)) {
-        BOOL saved=!history_full && history_add(transcript,(DWORD)(processed/32000),TRUE);
+        BOOL saved=!history_full && history_add(transcript,(DWORD)((processed-resumed_from)/32000),TRUE);
         history_notice(saved);
-        if (!saved) append_log(L"TXT сохранён. Не удалось добавить текст в историю.");
+        if (!saved) append_log(L"Файл сохранён. Не удалось добавить текст в историю.");
     }
     free(transcript); transcript=NULL;
     SetDlgItemText(panel, IDCANCEL, L"Закрыть");

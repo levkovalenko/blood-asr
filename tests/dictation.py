@@ -67,6 +67,7 @@ calls=[]
 scenario=[]
 recordings=[]
 file_parts=[]
+checkpoint_parts=[]
 file_run=False
 file_barrier=threading.Event()
 def process_stats(proc):
@@ -112,6 +113,15 @@ class Server(BaseHTTPRequestHandler):
             pcm=f.readframes(f.getnframes())
         if len(pcm)==32000 and not any(pcm):
             self.send_json({"text":""})
+            return
+        if file_run in ("interrupt","resume") and name=="recording.wav":
+            part=1+len(checkpoint_parts)
+            if part==2 and file_run=="interrupt":
+                self.send_response(503)
+                self.end_headers()
+                return
+            checkpoint_parts.append(pcm)
+            self.send_json({"text":f"Part {part}"})
             return
         if file_run and name=="recording.wav":
             part=1+len(file_parts)
@@ -391,7 +401,38 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert len(file_parts)>=3 and b"".join(file_parts)==pcm,(len(file_parts),ascii(txt(ctrl(progress,503))))
                 assert output.startswith("1\n00:00:00,000 --> ") and "00:00:30,000" in output,output
                 assert [line for line in output.splitlines() if line.startswith("Part")]==[f"Part {i+1}" for i in range(len(file_parts))]
-                print("PASS: media decoding, 3 concurrent POSTs, exact audio coverage, ordered SRT",flush=True)
+                print("PASS: WAV decoding, 3 concurrent POSTs, exact audio coverage, ordered SRT",flush=True)
+                def close_progress(h):
+                    post(ctrl(h,2),245,0,0)
+                    wait("dismiss file dialog",lambda:not visible(h))
+                close_progress(progress)
+                post(ctrl(home,617),245,0,0)
+                prefs=wait("reopen file options",lambda:dialog("Словарь и стиль"))
+                send(ctrl(prefs,806),0x14e,0,0)
+                post(ctrl(prefs,1),245,0,0)
+                wait("serial requests",lambda:not visible(prefs))
+                file_run="interrupt"
+                post(ctrl(home,611),245,0,0)
+                progress=wait("new WAV job",lambda:dialog("BloodASR    /    Расшифровка файла"))
+                error=wait("simulated failure on second part",lambda:dialog("BloodASR"))
+                assert len(checkpoint_parts)==1 and ctrl(error,2)
+                post(ctrl(error,2),245,0,0)
+                wait("cancel retry and keep part 1",lambda:txt(ctrl(progress,2))=="Закрыть")
+                close_progress(progress)
+                partial=Path("partial.srt").read_text(encoding="utf-8")
+                assert partial.count(" --> ")==1 and "Part 1" in partial,partial
+                file_run="resume"
+                post(ctrl(home,611),245,0,0)
+                question=wait("offer to resume unchanged source",lambda:dialog("BloodASR"))
+                assert ctrl(question,6)
+                post(ctrl(question,6),245,0,0)
+                progress=wait("resume WAV",lambda:dialog("BloodASR    /    Расшифровка файла"))
+                wait("complete resumed file",lambda:txt(ctrl(progress,2))=="Закрыть",20)
+                rest=Path("resume.srt").read_text(encoding="utf-8")
+                assert len(checkpoint_parts)==len(file_parts) and b"".join(checkpoint_parts)==pcm
+                assert rest.splitlines()[1].split(" --> ")[0]==partial.splitlines()[1].split(" --> ")[1]
+                assert "Part 1" not in rest and "Part 2" in rest and "00:00:30,000" in rest
+                print("PASS: interrupt, reopen after HTTP 503, resume exact PCM and SRT timeline",flush=True)
         finally:
             target.terminate()
             target.wait()

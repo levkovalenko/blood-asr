@@ -181,13 +181,26 @@ static BOOL bind_extra(int slot,WORD key,BOOL persist) {
     return TRUE;
 }
 
-static void show_candidate(HWND dlg,WORD value) {
-    candidate=value;
-    WCHAR label[100];
-    format_key(value,label,COUNT(label));
+static void key_name(WORD value,WCHAR *label) {
+    format_key(value,label,100);
     if (!value) wcscpy(label,L"Не назначено");
     if (value==VK_LCONTROL || value==VK_RCONTROL) wcscpy(label,value==VK_LCONTROL?L"Левый Ctrl":L"Правый Ctrl");
     if (value==VK_LMENU || value==VK_RMENU) wcscpy(label,value==VK_LMENU?L"Левый Alt":L"Правый Alt");
+}
+
+const WCHAR *recording_key(WPARAM id) {
+    for (int i=0;i<4;i++) if (id && extra_id[i]==id) {
+        static WCHAR label[100];
+        key_name(extra[i],label);
+        return label;
+    }
+    return shortcut_label;
+}
+
+static void show_candidate(HWND dlg,WORD value) {
+    candidate=value;
+    WCHAR label[100];
+    key_name(value,label);
     SetDlgItemText(dlg,406,label);
     EnableWindow(GetDlgItem(dlg,413),purpose!=0);
     if (purpose) {

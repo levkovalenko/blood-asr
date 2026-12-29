@@ -8,7 +8,9 @@ static BOOL test_input(OPENFILENAMEW *picker) {
 }
 static BOOL test_output(OPENFILENAMEW *picker) {
     static int sequence;
-    DWORD n=GetFullPathNameW(sequence++?L"resume.srt":L"test.srt",picker->nMaxFile,picker->lpstrFile,NULL);
+    const WCHAR *names[]={L"test.srt",L"partial.srt",L"resume.srt"};
+    if (sequence>=(int)COUNT(names)) return FALSE;
+    DWORD n=GetFullPathNameW(names[sequence++],picker->nMaxFile,picker->lpstrFile,NULL);
     return n && n<picker->nMaxFile;
 }
 #define GetOpenFileNameW test_input

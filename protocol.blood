@@ -89,7 +89,7 @@ fn speaker_text(data: [u8]) -> str {
     let decoded = std.json.decode_bytes<SpeakerReply>(data) ?? SpeakerReply { segments: Vec.new<SpeakerLine>() }
     let output = ""
     for line in decoded.segments {
-        if line.text.trim() != "" && safe_field(line.speaker) && !line.text.contains("\u{0}") {
+        if line.text.trim() != "" && line.speaker.trim() != "" && safe_field(line.speaker) && !line.speaker.contains("\u{0}") && !line.text.contains("\u{0}") {
             if output != "" { output.push("\n") }
             output.push(line.speaker)
             output.push(": ")

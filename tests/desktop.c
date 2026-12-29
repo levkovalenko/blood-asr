@@ -140,6 +140,7 @@ int main(int argc, char **argv) {
     config.options |= QUIET_MODE;
     status(1,"Говорите");
     CHECK(!IsWindowVisible(overlay));
+    status(4,"Готово");
     config.options=INSERT_TEXT;
     puts("PASS: preview, ASR, editing overlay and quiet mode");
     STARTUPINFO si={0}; si.cb=sizeof si;
@@ -165,14 +166,15 @@ int main(int argc, char **argv) {
     PostMessage(target,WM_CLOSE,0,0);
     WaitForSingleObject(pi.hProcess,10000);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    CHECK(ow_deliver("copy",4,0)==2 && entry_count==5);
+    const char *fallback="В четверг проверю качество распознавания на длинной записи.";
+    CHECK(ow_deliver(fallback,strlen(fallback),0)==2 && entry_count==5);
     config.options|=NO_HISTORY;
     CHECK(history_add(L"private",1,FALSE) && entry_count==5);
     config.options=INSERT_TEXT;
-    CHECK(history_record(L"После",L"До",(Metrics){2200,2030,120,380,1,1}));
+    CHECK(history_record(L"Проверить Whisper на сервере vLLM.",L"Проверить виспер на сервере ви эл эл эм",(Metrics){2200,2030,120,380,1,1}));
     history_init();
     WCHAR *original=history_raw(0);
-    CHECK(original && !wcscmp(original,L"До") && entries[0].stats.llm==380 && entries[0].stats.changed);
+    CHECK(original && !wcscmp(original,L"Проверить виспер на сервере ви эл эл эм") && entries[0].stats.llm==380 && entries[0].stats.changed);
     free(original);
     CHECK(SetTimer(NULL,0,180,style_test)); personalize(app);
     snapshot(app,"dark.bmp");
