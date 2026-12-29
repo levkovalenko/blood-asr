@@ -1,18 +1,20 @@
 <img src="assets/BloodASR.png" width="100" alt="BloodASR">
 
-# BloodASR · Windows x64 · 0.3.1
+# BloodASR · Windows x64 · 0.4.0
 
 Клиент удалённой диктовки и расшифровки файлов для Windows 10 и 11. Основан на сценарии [Remote Preview](https://github.com/levkovalenko/openwhispr/tree/e46c1a18acb55ee930f775cf5b418fd9453c01bb). Ядро написано на Blood, адаптер Windows на C. Для работы нужны совместимые серверы. Локальные модели, Electron, Python и FFmpeg для запуска не требуются.
 
 ## Где взять сборку
 
-**[Скачать BloodASR-Setup.exe для Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.3.1/BloodASR-Setup.exe)** · [Описание версии и SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.3.1)
+**[Скачать BloodASR-Setup.exe для Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.4.0/BloodASR-Setup.exe)** · [Описание версии и SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.4.0)
 
-Для установки нужен только этот файл. Предварительная версия 0.3.1 без цифровой подписи. [Политика подписи](README.md#code-signing-policy) и [конфиденциальность](PRIVACY.md).
+Для установки нужен только этот файл. Предварительная версия 0.4.0 без цифровой подписи. [Политика подписи](README.md#code-signing-policy) и [конфиденциальность](PRIVACY.md).
 
 <img src="assets/history.png" width="850" alt="Главное окно с тестовыми записями">
 
 <img src="assets/recording.png" width="640" alt="Панель диктовки с промежуточным текстом">
+
+<img src="assets/dark.png" width="850" alt="История тестовых диктовок в тёмной теме">
 
 [Сравнение с OpenWhispr и проверки в Windows](docs/dictation.md)
 
