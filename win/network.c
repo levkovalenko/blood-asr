@@ -60,7 +60,7 @@ static BOOL get_resource(const WCHAR *url,BOOL manifest) {
     DWORD policy=task.media?WINHTTP_OPTION_REDIRECT_POLICY_NEVER:WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     DWORD disable=WINHTTP_DISABLE_AUTHENTICATION|WINHTTP_DISABLE_COOKIES;
     ULONGLONG total=0,limit=manifest?sizeof task.manifest-1:task.media?2147483647u:33554432u;
-    session=WinHttpOpen(L"BloodASR/0.5.0",WINHTTP_ACCESS_TYPE_NO_PROXY,NULL,NULL,0);
+    session=WinHttpOpen(L"BloodASR/0.6.0",WINHTTP_ACCESS_TYPE_NO_PROXY,NULL,NULL,0);
     if (!session || !WinHttpSetTimeouts(session,6000,6000,15000,15000)) goto done;
     connection=WinHttpConnect(session,host,u.nPort,0);
     if (!connection) goto done;

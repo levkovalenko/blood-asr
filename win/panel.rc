@@ -1,54 +1,63 @@
 #pragma code_page(65001)
 #include <windows.h>
-101 DIALOGEX 0, 0, 492, 315
+101 DIALOGEX 0, 0, 452, 292
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "BloodASR    /    Настройки"
 FONT 10, "Segoe UI"
 BEGIN
-    LTEXT "Распознавание речи   /   ASR", 601, 17, 5, 146, 14
-    CONTROL "Проверить", 210, "Button", BS_OWNERDRAW | WS_TABSTOP, 166, 2, 68, 17
-    CONTROL "Проверить", 310, "Button", BS_OWNERDRAW | WS_TABSTOP, 407, 2, 68, 17
-    LTEXT "Сервер ASR или полный URL", -1, 17, 20, 214, 11
-    EDITTEXT 201, 17, 33, 217, 15, ES_AUTOHSCROLL
-    LTEXT "Ключ API без префикса Bearer", -1, 17, 52, 210, 10
-    EDITTEXT 204, 17, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
-    CONTROL "Удалить сохранённый ключ ASR", 205, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 81, 215, 12
-    CONTROL "Разрешить HTTP без шифрования", 208, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 94, 215, 12
-    LTEXT "Модель   ·   выберите или введите имя", -1, 17, 111, 214, 10
-    COMBOBOX 202, 17, 124, 146, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    CONTROL "Загрузить", 209, "Button", BS_OWNERDRAW | WS_TABSTOP, 168, 122, 66, 19
-    LTEXT "Язык", -1, 17, 145, 30, 12
-    EDITTEXT 203, 48, 143, 50, 15, ES_AUTOHSCROLL
-    LTEXT "Авто, если пусто", -1, 103, 146, 130, 12
-    CONTROL "Показывать текст во время записи", 206, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 171, 216, 12
+    CONTROL "Диктовка",430,"Button",BS_OWNERDRAW | WS_TABSTOP,14,10,99,23
+    CONTROL "Серверы и модели",431,"Button",BS_OWNERDRAW | WS_TABSTOP,118,10,114,23
+    LTEXT "Профиль",600,268,16,48,13
+    COMBOBOX 423,316,14,121,90,CBS_DROPDOWNLIST | WS_TABSTOP
 
-    LTEXT "Редактирование   /   LLM", 602, 258, 5, 142, 14
-    LTEXT "Сервер LLM или полный URL", -1, 258, 20, 219, 11
-    EDITTEXT 301, 258, 33, 217, 15, ES_AUTOHSCROLL
-    LTEXT "Ключ API без префикса Bearer", -1, 258, 52, 214, 10
-    EDITTEXT 304, 258, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
-    CONTROL "Удалить сохранённый ключ LLM", 305, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 81, 215, 12
-    CONTROL "Разрешить HTTP без шифрования", 308, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 94, 215, 12
-    LTEXT "Модель   ·   выберите или введите имя", -1, 258, 111, 214, 10
-    COMBOBOX 302, 258, 124, 146, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    CONTROL "Загрузить", 309, "Button", BS_OWNERDRAW | WS_TABSTOP, 409, 122, 66, 19
-    CONTROL "Исправлять текст с помощью LLM", 306, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 146, 215, 12
-    LTEXT "В модель уходит только текст. При ошибке используется исходная расшифровка.", -1, 258, 165, 214, 24
+    LTEXT "Нажать и отпустить",601,16,45,190,14
+    LTEXT "Удерживать для записи",602,234,45,200,14
+    CONTROL "Клавиши",405,"Button",BS_OWNERDRAW | WS_TABSTOP,15,62,203,25
+    CONTROL "Push-to-Talk",425,"Button",BS_OWNERDRAW | WS_TABSTOP,233,62,204,25
+    LTEXT "Первое нажатие начинает запись, второе завершает.",630,16,91,201,26
+    LTEXT "Говорите, пока держите клавишу. Отпустите для расшифровки.",631,234,91,202,26
+    LTEXT "Микрофон",632,16,120,125,14
+    COMBOBOX 420,15,137,205,92,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Проверить микрофон",421,"Button",BS_OWNERDRAW | WS_TABSTOP,232,133,132,22
+    CONTROL "",422,"msctls_progress32", WS_CHILD | WS_VISIBLE,372,141,64,7
+    CONTROL "Показывать панель справа",402,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,165,200,15
+    CONTROL "Текст во время записи",206,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,184,205,15
+    CONTROL "Звуки начала и конца записи",426,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,203,210,15
+    CONTROL "Копировать и вставлять в поле ввода",207,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,165,208,15
+    CONTROL "Запускать при входе в Windows",401,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,184,206,15
+    CONTROL "Сохранять историю на компьютере",403,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,203,208,15
+    CONTROL "Вернуть панель вправо",427,"Button",BS_OWNERDRAW | WS_TABSTOP,15,224,151,20
 
-    CONTROL "Копировать и вставлять в поле ввода", 207, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 193, 229, 12
-    CONTROL "Запускать при входе в Windows", 401, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 193, 215, 12
-    CONTROL "Скрыть панель и отключить превью", 402, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 13, 210, 229, 12
-    CONTROL "Сохранять историю на этом компьютере", 403, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 210, 222, 12
-    LTEXT "Клавиши диктовки", -1, 13, 229, 85, 15
-    CONTROL "Клавиши", 405, "Button", BS_OWNERDRAW | WS_TABSTOP, 100, 222, 145, 22
-    LTEXT "Профиль", -1, 256, 228, 53, 12
-    COMBOBOX 423, 310, 226, 167, 80, CBS_DROPDOWNLIST | WS_TABSTOP
-    COMBOBOX 420, 13, 251, 230, 92, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL "Проверить микрофон", 421, "Button", BS_OWNERDRAW | WS_TABSTOP, 254, 248, 139, 22
-    CONTROL "", 422, "msctls_progress32", WS_CHILD | WS_VISIBLE, 401, 255, 76, 8
-    LTEXT "В истории сохраняется текст, без аудио.", 410, 13, 279, 277, 34
-    CONTROL "Отмена", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 282, 76, 24
-    CONTROL "Сохранить", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 383, 282, 94, 24
+    LTEXT "Распознавание · ASR",641,16,50,136,14
+    CONTROL "Проверить",210,"Button",BS_OWNERDRAW | WS_TABSTOP,150,44,68,22
+    LTEXT "Сервер ASR или полный URL",642,16,74,201,12
+    EDITTEXT 201,16,88,202,17,ES_AUTOHSCROLL
+    LTEXT "Ключ API без префикса Bearer",643,16,112,202,12
+    EDITTEXT 204,16,126,202,17,ES_PASSWORD | ES_AUTOHSCROLL
+    CONTROL "Удалить сохранённый ключ ASR",205,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,147,205,14
+    CONTROL "Разрешить HTTP без шифрования",208,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,163,205,14
+    LTEXT "Модель",644,16,184,201,12
+    COMBOBOX 202,16,198,134,95,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Загрузить",209,"Button",BS_OWNERDRAW | WS_TABSTOP,153,196,65,21
+    LTEXT "Язык",645,16,228,33,12
+    EDITTEXT 203,49,225,47,17,ES_AUTOHSCROLL
+    LTEXT "Авто, если пусто",646,101,228,117,13
+
+    LTEXT "Коррекция · LLM",647,234,50,130,14
+    CONTROL "Проверить",310,"Button",BS_OWNERDRAW | WS_TABSTOP,369,44,68,22
+    LTEXT "Сервер LLM или полный URL",648,234,74,203,12
+    EDITTEXT 301,234,88,203,17,ES_AUTOHSCROLL
+    LTEXT "Ключ API без префикса Bearer",649,234,112,203,12
+    EDITTEXT 304,234,126,203,17,ES_PASSWORD | ES_AUTOHSCROLL
+    CONTROL "Удалить сохранённый ключ LLM",305,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,147,206,14
+    CONTROL "Разрешить HTTP без шифрования",308,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,163,207,14
+    LTEXT "Модель",650,234,184,203,12
+    COMBOBOX 302,234,198,134,96,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Загрузить",309,"Button",BS_OWNERDRAW | WS_TABSTOP,372,196,65,21
+    CONTROL "Исправлять текст с помощью LLM",306,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,226,210,15
+    LTEXT "",410,16,253,240,34
+    CONTROL "Отмена",IDCANCEL,"Button",BS_OWNERDRAW | WS_TABSTOP,265,257,77,24
+    CONTROL "Сохранить",IDOK,"Button",BS_OWNERDRAW | WS_TABSTOP,348,257,89,24
 END
 
 102 DIALOGEX 0, 0, 435, 292

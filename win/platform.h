@@ -13,6 +13,17 @@
 #define TITLE L"BloodASR"
 #define INSERT_TEXT 1u
 #define QUIET_MODE 2u
+#define MUTE_CUES 8u
+void choose_hold(HWND parent);
+void hold_label(WCHAR *s,size_t cap);
+void reset_panel(void);
+void play_cue(int kind);
+void stop_cues(void);
+enum { CUE_START=1, CUE_STOP, CUE_ERROR };
+void paint_menu(HMENU menu);
+BOOL menu_measure(LPARAM arg);
+BOOL menu_item(LPARAM arg);
+void menu_release(HMENU menu);
 
 typedef struct {
     WCHAR url[640], model[160], language[16], key[400];

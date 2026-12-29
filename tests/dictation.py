@@ -178,6 +178,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         post(ctrl(dlg,421),245,0,0)
         wait("local mic test",lambda:"Сигнал есть" in txt(ctrl(dlg,410)))
         assert not calls
+        if not whisper:
+            post(ctrl(dlg,425),245,0,0)
+            picker=wait("explicit Push-to-Talk settings",lambda:dialog("Клавиши диктовки"))
+            assert send(ctrl(picker,412),0x147,0,0)==1
+            focus(picker)
+            time.sleep(.15)
+            chord(120)
+            wait("capture F9 from dedicated button",lambda:txt(ctrl(picker,406))=="F9")
+            post(ctrl(picker,1),245,0,0)
+            wait("F9 on settings and dashboard",lambda:"F9" in txt(ctrl(dlg,425)) and "F9" in txt(ctrl(home,620)))
+        post(ctrl(dlg,431),245,0,0)
+        wait("switch to server settings",lambda:visible(ctrl(dlg,201)))
         fill(dlg,201,f"http://127.0.0.1:{http.server_port}/v1")
         fill(dlg,203,"en")
         send(ctrl(dlg,208),241,1,0)
@@ -278,7 +290,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             if label=="F8": set_key(keys,label)
         set_key((17,18,32),"Ctrl + Alt + Space")
         if not whisper:
-            set_key((120,),"F9",1)
+            assert "F9" in txt(ctrl(home,620))
             set_key((121,),"F10",2)
             set_key((118,),"F7",3)
             set_key((117,),"F6",4)
@@ -308,6 +320,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("history result",lambda:send(ctrl(home,614),0x18b,0,0)>0)
             log=(Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log").read_text("ascii")
             assert "asr.http=200" in log and "delivery=1" in log and "test-whisper" not in log, log
+            assert log.count("cue=1")==1 and log.count("cue=2")==1,log
+            print("PASS: one start and one stop cue despite repeated ASR updates",flush=True)
             print("PASS: tray, overlay stop, retained focus, real paste and diagnostic stages",flush=True)
             if not whisper:
                 def start_hold():

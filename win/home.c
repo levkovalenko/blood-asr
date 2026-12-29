@@ -15,7 +15,7 @@
 #define ROSE (dark_theme()?RGB(78,34,54):RGB(255,235,240))
 #define ONE (DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 #define CENTER (ONE|DT_CENTER)
-enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON, PERSONAL, METRICS, MORE };
+enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON, PERSONAL, METRICS, MORE, PTT };
 static HWND home, list, filter, viewer;
 static HBRUSH paper_brush(void) {
     static HBRUSH dark;
@@ -42,7 +42,7 @@ static WCHAR headline[200], snippet[500];
 static ULONGLONG viewer_id;
 
 HFONT make_font(int height, int weight) {
-    return CreateFont(-height,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe UI");
+    return CreateFont(-height,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 }
 
 static void fonts(void) {
@@ -182,7 +182,8 @@ BOOL style_check(HWND dlg, LPARAM lp) {
 void style_dialog(HWND dlg) {
     fonts();
     set_dialog_icons(dlg);
-    for (int id=601;id<=602;id++) SendDlgItemMessage(dlg,id,WM_SETFONT,(WPARAM)bold,FALSE);
+    const int heads[]={601,602,632,641,647};
+    for (size_t i=0;i<COUNT(heads);i++) SendDlgItemMessage(dlg,heads[i],WM_SETFONT,(WPARAM)bold,FALSE);
     for (HWND h=GetWindow(dlg,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT)) {
         WCHAR cls[20];
         GetClassName(h,cls,COUNT(cls));
@@ -253,7 +254,7 @@ static void banner(HDC dc,int w) {
         tip=snippet;
     } else if (config.options&QUIET_MODE) {
         title=L"Панель диктовки скрыта";
-        tip=L"Для показа панели снимите флажок в настройках.";
+        tip=L"Включите панель в настройках диктовки.";
     } else if (!*config.url) {
         title=L"Подключите распознавание";
         tip=L"Добавьте сервер и выберите модель Whisper";
@@ -487,11 +488,14 @@ static void button(HWND h,int id,const WCHAR *s) {
     SendMessage(b,WM_SETFONT,(WPARAM)bold,FALSE);
 }
 static void layout(HWND h,int w,int height) {
-    MoveWindow(GetDlgItem(h,PERSONAL),w-525,16,110,40,TRUE);
+    int roww=w-227, holdw=roww*32/100, keyw=roww*30/100, dictw=roww*16/100;
+    MoveWindow(GetDlgItem(h,PERSONAL),185,16,dictw,40,TRUE);
+    MoveWindow(GetDlgItem(h,PTT),193+dictw,16,holdw,40,TRUE);
     MoveWindow(GetDlgItem(h,MORE),w-402,height-42,105,36,TRUE);
     MoveWindow(GetDlgItem(h,METRICS),w-289,height-42,120,36,TRUE);
-    MoveWindow(GetDlgItem(h,SETTINGS),w-175,16,147,40,TRUE);
-    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-403,16,216,40,TRUE);
+    int keys=201+dictw+holdw;
+    MoveWindow(GetDlgItem(h,SETTINGS),keys+keyw+8,16,w-keys-keyw-36,40,TRUE);
+    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),keys,16,keyw,40,TRUE);
     MoveWindow(GetDlgItem(h,RECORD),w-225,103,170,48,TRUE);
     MoveWindow(GetDlgItem(h,FILE_BUTTON),w-198,258,170,40,TRUE);
     MoveWindow(GetDlgItem(h,CLEAR),w-161,height-42,133,36,TRUE);
@@ -508,6 +512,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         button(h,RECORD,L"Диктовать");
         button(h,FILE_BUTTON,L"Открыть файл");
         button(h,PERSONAL,L"Словарь");
+        button(h,PTT,L"Push-to-Talk");
         button(h,MORE,L"Ещё");
         button(h,METRICS,L"Аналитика");
         button(h,SETTINGS,L"Настройки");
@@ -548,6 +553,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             if (id) send_command(id);
             break;
         }
+        case PTT: choose_hold(settings_dialog?settings_dialog:h); break;
         case PERSONAL: if (!activity && !settings_dialog) personalize(h); break;
         case METRICS: if (!activity) show_metrics(h); break;
         case SETTINGS: send_command(5); break;
@@ -654,7 +660,7 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
     if (previous!=activity) {
         action_label();
         EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
-        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL,METRICS,MORE};
+        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL,METRICS,MORE,PTT};
         for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
     }
     invalidate_banner();
@@ -664,6 +670,8 @@ void home_update(void) {
     if (!home) return;
     action_label();
     SetWindowText(GetDlgItem(home,HOTKEY_BUTTON),shortcut_label);
+    WCHAR hold[160]; hold_label(hold,COUNT(hold));
+    SetWindowText(GetDlgItem(home,PTT),hold);
     EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
     refresh_list();
     RedrawWindow(home,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);

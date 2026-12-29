@@ -10,7 +10,7 @@ static UINT active_id;
 static WORD bound, candidate;
 static WORD extra[4];
 static UINT extra_id[4];
-static int purpose;
+static int purpose,initial_purpose;
 static HHOOK side_hook;
 static const WCHAR *names[]={L"HoldKey",L"AlternateKey",L"PasteKey",L"EditKey"};
 static BOOL bind_extra(int slot,WORD key,BOOL persist);
@@ -23,8 +23,10 @@ int shortcut_action(WPARAM id) {
     if (id==extra_id[3]) return EDIT_SELECTION;
     return 0;
 }
+static BYTE held(BOOL async);
 BOOL hold_pressed(void) {
-    return !!(GetAsyncKeyState(LOBYTE(extra[0])) & 0x8000);
+    BYTE required=HIBYTE(extra[0])&~HOTKEYF_EXT;
+    return (GetAsyncKeyState(LOBYTE(extra[0])) & 0x8000) && (held(TRUE)&required)==required;
 }
 void release_extra(void) {
     if (side_hook) UnhookWindowsHookEx(side_hook);
@@ -204,7 +206,7 @@ static void show_candidate(HWND dlg,WORD value) {
     SetDlgItemText(dlg,406,label);
     EnableWindow(GetDlgItem(dlg,413),purpose!=0);
     if (purpose) {
-        SetDlgItemText(dlg,408,purpose==1?L"Удерживайте для записи. Одиночный Ctrl или Alt может мешать другим сочетаниям.":
+        SetDlgItemText(dlg,408,purpose==1?L"Держите клавишу, пока говорите. Отпустите для расшифровки. Один Ctrl или Alt может мешать сочетаниям.":
             purpose==2?L"Второе сочетание запускает и завершает диктовку.":purpose==3?L"Вставить последний результат в активное поле.":L"По этой клавише выделенный текст и голосовая команда отправляются в LLM.");
         return;
     }
@@ -245,11 +247,12 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         picker=dlg;
         style_dialog(dlg);
         SetWindowSubclass(GetDlgItem(dlg,406),capture,1,0);
-        purpose=0;
-        const WCHAR *actions[]={L"Начать и закончить",L"Удерживать для записи",L"Второе сочетание",L"Повторить вставку",L"Изменить выделение голосом"};
+        purpose=initial_purpose;
+        const WCHAR *actions[]={L"Начать и закончить",L"Push-to-Talk   ·   удержание",L"Второе сочетание",L"Повторить вставку",L"Изменить выделение голосом"};
         for (size_t i=0;i<COUNT(actions);i++) SendDlgItemMessage(dlg,412,CB_ADDSTRING,0,(LPARAM)actions[i]);
-        SendDlgItemMessage(dlg,412,CB_SETCURSEL,0,0);
-        show_candidate(dlg,current_key());
+        SendDlgItemMessage(dlg,412,CB_SETCURSEL,purpose,0);
+        show_candidate(dlg,selected_key());
+        if (purpose) { SetFocus(GetDlgItem(dlg,406)); return FALSE; }
         return TRUE;
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)lp,wp==IDOK); return TRUE; }
@@ -284,11 +287,24 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     return FALSE;
 }
 
-void choose_key(HWND parent) {
+void hold_label(WCHAR *s,size_t cap) {
+    WCHAR value[100];
+    key_name(extra[0],value);
+    swprintf(s,cap,L"Push-to-Talk   ·   %ls",extra[0]?value:L"Назначить");
+}
+static void open_picker(HWND parent,int initial) {
+    initial_purpose=initial;
     choosing=TRUE;
     DialogBox(GetModuleHandle(NULL),MAKEINTRESOURCE(104),parent,shortcut_proc);
     picker=NULL;
     choosing=FALSE;
     armed=other_key=FALSE;
-    if (settings_dialog) SetDlgItemText(settings_dialog,405,shortcut_label);
+    if (settings_dialog) {
+        WCHAR label[160]; hold_label(label,COUNT(label));
+        SetDlgItemText(settings_dialog,405,shortcut_label);
+        SetDlgItemText(settings_dialog,425,label);
+    }
+    home_update();
 }
+void choose_key(HWND parent) { open_picker(parent,0); }
+void choose_hold(HWND parent) { open_picker(parent,1); }

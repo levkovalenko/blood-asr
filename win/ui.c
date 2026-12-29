@@ -36,7 +36,7 @@ void record_latency(int slot,BOOL llm,DWORD elapsed) {
 
 static UINT taskbar_restart;
 static BOOL modal;
-static HICON app_icon, standby, live;
+static HICON app_icon, standby, live, processing;
 
 // One diagnostic line, replaced on each startup step. No paths, settings, or user content.
 static void startup_status(const char *stage, DWORD code) {
@@ -189,6 +189,10 @@ static struct { int x,y,placed,compact; } position;
 static void remember_panel(void) {
     RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Panel",REG_BINARY,&position,sizeof position);
 }
+void reset_panel(void) {
+    ZeroMemory(&position,sizeof position);
+    remember_panel();
+}
 static void position_panel(HWND h) {
     RECT old;
     GetWindowRect(h,&old);
@@ -204,7 +208,7 @@ static void position_panel(HWND h) {
     BOOL compact=position.compact && tone<=2;
     int width=min(compact?460:640,work.right-work.left-20),height=compact?54:138;
     if (pos.x==INT_MIN) {
-        pos.x=(work.left+work.right-width)/2;
+        pos.x=work.right-width-24;
         pos.y=work.bottom-height-28;
     }
     int x=max(work.left,min(work.right-width,pos.x)),y=max(work.top,min(work.bottom-height,pos.y));
@@ -431,6 +435,10 @@ void ow_status(int mode,const char *text,size_t len) {
     if (!msg) return;
     if (mode==6) { keep_tail(msg); has_preview=TRUE; free(msg); return; }
     BOOL delivered=recorded_text;
+    static BOOL sounded;
+    if (mode==1 && !sounded) { sounded=TRUE; play_cue(CUE_START); }
+    else if (mode==3) { sounded=FALSE; play_cue(CUE_ERROR); }
+    else if (sounded && (mode==2 || mode==4)) { sounded=FALSE; play_cue(CUE_STOP); }
     if (mode==3 && opening_mic) {
         WCHAR reason[256];
         microphone_failure(reason,COUNT(reason));
@@ -481,7 +489,7 @@ void ow_status(int mode,const char *text,size_t len) {
     BOOL error=mode==3;
     BOOL quiet=!!(config.options&QUIET_MODE);
     if (previous_tone!=tone || tone!=1) {
-        icon.hIcon=tone==1 && live ? live:standby;
+        icon.hIcon=tone==1 && live ? live:tone==2 && processing?processing:standby;
         swprintf(icon.szTip,COUNT(icon.szTip),L"%.120ls",tone==1?L"Идёт запись":tone==2?caption:shortcut_label);
         Shell_NotifyIcon(NIM_MODIFY,&icon);
     }
@@ -588,6 +596,7 @@ int ow_open(void) {
                         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     if (!standby) standby = app_icon;
     live = LoadImage(wc.hInstance,MAKEINTRESOURCE(IDI_MIC),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR);
+    processing=LoadImage(wc.hInstance,MAKEINTRESOURCE(IDI_SPEECH),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR);
     icon.hIcon = standby;
     swprintf(icon.szTip, COUNT(icon.szTip), L"BloodASR   ·   %.96ls",shortcut_label);
     startup_status("adding-tray-icon", 0);
@@ -862,6 +871,8 @@ void ow_close(void) {
     ow_abort();
     if (settings_dialog) DestroyWindow(settings_dialog);
     Shell_NotifyIcon(NIM_DELETE, &icon);
+    stop_cues();
+    if (processing) DestroyIcon(processing);
     if (live) DestroyIcon(live);
     if (standby && standby != app_icon) DestroyIcon(standby);
     UnregisterHotKey(window, 2);

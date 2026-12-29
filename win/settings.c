@@ -119,7 +119,8 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
     if (base == 200) {
         GetDlgItemText(dlg, 203, s->language, COUNT(s->language));
         if (IsDlgButtonChecked(dlg, 207)) s->options |= INSERT_TEXT;
-        if (IsDlgButtonChecked(dlg, 402)) s->options |= QUIET_MODE;
+        if (!IsDlgButtonChecked(dlg,402)) s->options |= QUIET_MODE;
+        if (!IsDlgButtonChecked(dlg,426)) s->options |= MUTE_CUES;
         if (!IsDlgButtonChecked(dlg,403)) s->options |= NO_HISTORY;
     } else if (!lookup && !s->enabled && !*s->url && !*s->key) {
         SecureZeroMemory(s, sizeof *s);
@@ -135,11 +136,13 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
     return valid(s);
 }
 
+static void page(HWND dlg,BOOL servers);
 static BOOL save(HWND dlg) {
     Settings a = {0}, b = {0};
     BOOL ok = FALSE;
     const WCHAR *warning = NULL;
     if (!read_fields(dlg, 200, &a, FALSE) || !read_fields(dlg, 300, &b, FALSE)) {
+        page(dlg,TRUE);
         warning = L"Проверьте адреса, модели и ключи. Для HTTP нужно отдельное разрешение. "
                   L"Чтобы отключить LLM без настройки, очистите её адрес и ключ.";
     } else if (failed_count() && (profile!=previous || wcscmp(a.url,config.url) || wcscmp(b.url,editor.url))) {
@@ -157,6 +160,7 @@ static BOOL save(HWND dlg) {
         warning = L"Не удалось изменить автозапуск. Проверьте права и длину пути к приложению.";
     } else {
         if (!save_microphone(dlg)) MessageBox(dlg,L"Не удалось сохранить выбор микрофона.",TITLE,MB_ICONWARNING);
+        if (a.options & (MUTE_CUES|QUIET_MODE)) stop_cues();
         config = a;
         editor = b;
         committed=TRUE;
@@ -332,9 +336,22 @@ static void fill_profile(HWND dlg) {
         SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);
         SetDlgItemText(dlg, 203, config.language);
         CheckDlgButton(dlg, 207, !!(config.options & INSERT_TEXT));
-        CheckDlgButton(dlg, 402, !!(config.options & QUIET_MODE));
+        CheckDlgButton(dlg,402,!(config.options & QUIET_MODE));
+        CheckDlgButton(dlg,426,!(config.options & MUTE_CUES));
 }
 
+static BOOL services;
+static void page(HWND dlg,BOOL servers) {
+    services=servers;
+    for (HWND h=GetWindow(dlg,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT)) {
+        int id=GetDlgCtrlID(h);
+        if (id==1 || id==2 || id==410 || id==423 || id==430 || id==431 || id==600) continue;
+        BOOL server=(id>=200 && id<400 && id!=206 && id!=207) || (id>=641 && id<=650);
+        ShowWindow(h,server==servers?SW_SHOWNA:SW_HIDE);
+    }
+    InvalidateRect(GetDlgItem(dlg,430),NULL,FALSE);
+    InvalidateRect(GetDlgItem(dlg,431),NULL,FALSE);
+}
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg==WM_NOTIFY && style_check(dlg,l)) return TRUE;
@@ -342,19 +359,27 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         style_dialog(dlg);
         list_microphones(dlg);
         SetDlgItemText(dlg,405,shortcut_label);
+        WCHAR hold[160]; hold_label(hold,COUNT(hold));
+        SetDlgItemText(dlg,425,hold);
         previous=profile; committed=FALSE;
         for (int i=0;i<3;i++) SendDlgItemMessage(dlg,423,CB_ADDSTRING,0,(LPARAM)profile_names[i]);
         SendDlgItemMessage(dlg,423,CB_SETCURSEL,profile,0);
         EnableWindow(GetDlgItem(dlg,423),!failed_count());
         fill_profile(dlg);
         CheckDlgButton(dlg, 401, startup_enabled());
+        page(dlg,FALSE);
+        if (!*config.url) SetDlgItemText(dlg,410,L"Сначала укажите адрес ASR на вкладке «Серверы и модели».");
         return TRUE;
     }
     if (theme_dialog(msg,w)) return theme_dialog(msg,w);
-    if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK); return TRUE; }
+    if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK || w==(services?431:430)); return TRUE; }
     if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
+        if (id==430 || id==431) {
+            if (services!=(id==431)) { end_test(dlg); page(dlg,id==431); }
+            return TRUE;
+        }
         if (id==423 && HIWORD(w)==CBN_SELCHANGE) {
             int next=(int)SendDlgItemMessage(dlg,423,CB_GETCURSEL,0,0);
             if (next>=0 && next<3 && !failed_count()) {
@@ -369,8 +394,14 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if ((id==210 || id==310) && HIWORD(w)==BN_CLICKED) { check_server(dlg,id-10); return TRUE; }
         if (id==421 && HIWORD(w)==BN_CLICKED) { test_level(dlg); return TRUE; }
         if (id==405 && HIWORD(w)==BN_CLICKED) choose_key(dlg);
+        if (id==425 && HIWORD(w)==BN_CLICKED) choose_hold(dlg);
+        if (id==427 && HIWORD(w)==BN_CLICKED) {
+            reset_panel(); CheckDlgButton(dlg,402,TRUE);
+            EnableWindow(GetDlgItem(dlg,206),TRUE);
+            SetDlgItemText(dlg,410,L"Панель вернётся в правый нижний угол.");
+        }
         if (id==IDOK || id==IDCANCEL) end_test(dlg);
-        if (id==402) EnableWindow(GetDlgItem(dlg,206),!IsDlgButtonChecked(dlg,402));
+        if (id==402) EnableWindow(GetDlgItem(dlg,206),IsDlgButtonChecked(dlg,402));
         if ((id == 201 || id == 301) && HIWORD(w) == EN_CHANGE)
             CheckDlgButton(dlg, id+7, BST_UNCHECKED);
         if (loading && ((HIWORD(w) == EN_CHANGE && (id == loading+1 || id == loading+4)) ||

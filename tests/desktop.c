@@ -110,7 +110,15 @@ int main(int argc, char **argv) {
     CHECK(bind_key(MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT),TRUE));
     SetDlgItemText(settings_dialog,405,shortcut_label);
     puts("PASS: native shortcut picker and saved key preference");
+    CHECK(IsWindowVisible(GetDlgItem(settings_dialog,425)));
+    CHECK(IsDlgButtonChecked(settings_dialog,426) && IsDlgButtonChecked(settings_dialog,402));
     snapshot(settings_dialog,"settings.bmp");
+    SendDlgItemMessage(settings_dialog,431,BM_CLICK,0,0);
+    CHECK(IsWindowVisible(GetDlgItem(settings_dialog,201)) && !IsWindowVisible(GetDlgItem(settings_dialog,425)));
+    snapshot(settings_dialog,"servers.bmp");
+    extern int test_cues(void);
+    CHECK(test_cues());
+    puts("PASS: PTT directly in settings, switch tabs, preview and sounds on, distinct bounded PCM cues");
     SendMessage(settings_dialog,WM_CLOSE,0,0);
     wcscpy(config.url,L"https://localhost/v1/audio/transcriptions");
     CHECK(history_add(L"Встречу перенесли на пятницу. Подготовить примеры и отправить участникам материалы.",170,TRUE));
