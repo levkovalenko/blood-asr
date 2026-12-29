@@ -14,6 +14,10 @@ Dictate into a text field or transcribe a long recording with your own OpenAI-co
 
 This is an independent implementation of the [remote dictation workflow](https://github.com/levkovalenko/openwhispr/tree/e46c1a18acb55ee930f775cf5b418fd9453c01bb). It is not an official release of OpenWhispr.
 
+<img src="assets/history.png" width="850" alt="Main window with sample transcripts">
+
+[See the live dictation overlay](https://github.com/levkovalenko/blood-asr/releases/tag/v0.3.0).
+
 ## Upgrading from OpenWhispr Lite
 
 Version 0.2.2 introduced the name **BloodASR** and the executable `BloodASR.exe`. The previous 0.2.1 release contains `OpenWhisprLite.exe`. Quit the old tray app before starting BloodASR. The stored endpoints and keys are shared across versions. If login startup is enabled, open settings in BloodASR and save once to point Windows to the new EXE.
