@@ -163,6 +163,20 @@ int main(int argc, char **argv) {
     HANDLE data=GetClipboardData(CF_UNICODETEXT);
     CHECK(data && !wcscmp(GlobalLock(data),value));
     GlobalUnlock(data); CloseClipboard();
+    extras.learn=1;
+    wcscpy(extras.prompts,L"desktop-test.exe = Keep case");
+    CHECK(wcsstr(instructions_for(target),L"Keep case"));
+    for (int attempt=0;attempt<2;attempt++) {
+        SendMessage(target,WM_SETTEXT,0,(LPARAM)L"Виспер работает.");
+        SendMessage(target,EM_SETSEL,16,16);
+        monitor_correction(target,L"Виспер работает.");
+        SendMessage(target,WM_SETTEXT,0,(LPARAM)L"Whisper работает.");
+        learn_tick(); Sleep(1610); learn_tick();
+    }
+    char fixed[128]={0};
+    CHECK(ow_rewrite("Виспер",strlen("Виспер"),fixed,sizeof fixed)>0 && !strcmp(fixed,"Whisper"));
+    extras.learn=0; extras.prompts[0]=0;
+    puts("PASS: focused native field learned a repeated replacement, custom prompt selected");
     PostMessage(target,WM_CLOSE,0,0);
     WaitForSingleObject(pi.hProcess,10000);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
@@ -188,6 +202,22 @@ int main(int argc, char **argv) {
     while (entry_count) CHECK(history_remove(0));
     history_init(); CHECK(entry_count==0);
     puts("PASS: Unicode clipboard, external edit paste, focus loss and history removal");
+    BYTE pcm[64000]={0},restored[64000]={0};
+    CHECK(!speech_window(pcm,sizeof pcm));
+    for (size_t i=0;i<sizeof pcm;i++) pcm[i]=(BYTE)(i%241);
+    extras.recovery=1;
+    ow_snapshot(pcm,sizeof pcm);
+    recovery_init();
+    CHECK(recovery_available());
+    wcscpy(config.url,L"https://another.invalid/v1");
+    CHECK(!recovery_files(FALSE));
+    wcscpy(config.url,L"https://localhost/v1/audio/transcriptions");
+    CHECK(recovery_files(FALSE)==1);
+    CHECK(ow_dequeue(restored,sizeof restored)==sizeof pcm && !memcmp(pcm,restored,sizeof pcm));
+    ow_settle(1);
+    CHECK(!recovery_available());
+    recovery_cancel();
+    puts("PASS: silence VAD, DPAPI snapshot recovery, wrong server rejected and success removed backup");
     ow_close();
     return 0;
 }

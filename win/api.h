@@ -32,3 +32,4 @@ uint64_t ow_rewrite(const char *text,size_t n,char *out,size_t cap);
 int ow_prefetch(uint8_t *buf,size_t cap);
 int ow_prefetch_slot(void);
 int ow_speech(const uint8_t *pcm,size_t n);
+void ow_snapshot(const uint8_t *pcm,size_t n);

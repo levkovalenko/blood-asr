@@ -299,6 +299,7 @@ static void paint(HWND h,HDC dc) {
     box(dc,31,r.bottom-27,8,8,ready?RGB(24,148,107):RED,4);
     WCHAR info[380];
     if (failed_count()) swprintf(info,COUNT(info),L"Повторить через трей   ·   записей в памяти %d",failed_count());
+    else if (recovery_available()) wcscpy(info,L"Есть незавершённые записи   ·   Ещё → Восстановить");
     else if (extras.preroll) wcscpy(info,L"Предзапись включена   ·   400 мс");
     else if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
     else if (!ready) wcscpy(info,L"Укажите сервер ASR в настройках");
@@ -533,6 +534,10 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         case MORE: {
             if (activity || settings_dialog) break;
             HMENU menu=CreatePopupMenu();
+            if (recovery_available()) {
+                AppendMenu(menu,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
+                AppendMenu(menu,MF_STRING,CLEAR_RECOVERED,L"Удалить аварийные копии…");
+            }
             AppendMenu(menu,MF_STRING,EXPAND,L"Диктовка и приватность…");
             RECT r; GetWindowRect(GetDlgItem(h,MORE),&r);
             UINT id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,r.left,r.top,0,h,NULL);

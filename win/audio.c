@@ -303,6 +303,7 @@ typedef struct Clip {
     size_t size;
     DWORD first;
     WCHAR *selection;
+    WCHAR backup[MAX_PATH];
     BYTE pcm[];
 } Clip;
 static Clip *waiting, *tail, *active, *failed;
@@ -334,13 +335,28 @@ static void push(Clip *item) {
     else waiting=item;
     tail=item;
 }
+static BOOL shutting_down;
+BOOL restore_pcm(const WCHAR *path,const BYTE *pcm,size_t n) {
+    if (!n || n>64*PCM_SECOND || n%2 || queue_bytes+n>32u*1024*1024) return FALSE;
+    for (Clip *i=failed;i;i=i->next) if (!wcscmp(i->backup,path)) return FALSE;
+    for (Clip *i=waiting;i;i=i->next) if (!wcscmp(i->backup,path)) return FALSE;
+    Clip *item=calloc(1,sizeof *item+n);
+    if (!item) return FALSE;
+    item->size=n;
+    memcpy(item->pcm,pcm,n);
+    wcscpy(item->backup,path);
+    queue_bytes+=n;
+    push(item);
+    return TRUE;
+}
 static void erase(Clip *item) {
+    if (item && *item->backup && !shutting_down) { DeleteFile(item->backup); recovery_init(); }
     if (item) { queue_bytes-=item->size; forget(item->selection); SecureZeroMemory(item,sizeof *item+item->size); free(item); }
 }
 int ow_enqueue(const uint8_t *pcm,size_t len) {
     if (!len || len>64u*PCM_SECOND) return -1;
     size_t n=len>=BLOCK_BYTES && mic?split_point(pcm):len;
-    if (!has_signal(pcm,n)) return mic?(int)n:0;
+    if (!has_signal(pcm,n)) { recovery_cancel(); return mic?(int)n:0; }
     Clip *item=malloc(sizeof *item+n);
     if (!item) return -1;
     item->window=target_window;
@@ -348,6 +364,7 @@ int ow_enqueue(const uint8_t *pcm,size_t len) {
     item->size=n;
     queue_bytes+=n;
     item->first=draft;
+    recovery_commit(pcm,n,item->backup);
     item->selection=selection; selection=NULL;
     memcpy(item->pcm,pcm,n);
     push(item);
@@ -391,6 +408,7 @@ void discard_failed(void) {
     failures=0;
 }
 void shutdown_queue(void) {
+    shutting_down=TRUE;
     reset_command();
     discard_failed();
     erase(active);

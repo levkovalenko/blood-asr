@@ -128,7 +128,11 @@ static void menu(void) {
         AppendMenu(m, MF_STRING, 4, L"Скопировать последний текст");
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
         AppendMenu(m, MF_SEPARATOR, 0, NULL);
-        AppendMenu(m,MF_STRING,EXPAND,L"Диктовка и приватность…");
+        if (recovery_available()) {
+                AppendMenu(m,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
+                AppendMenu(m,MF_STRING,CLEAR_RECOVERED,L"Удалить аварийные копии…");
+            }
+            AppendMenu(m,MF_STRING,EXPAND,L"Диктовка и приватность…");
         AppendMenu(m, MF_STRING, 5, L"Настройки…");
     }
     AppendMenu(m, MF_SEPARATOR, 0, NULL);
@@ -562,6 +566,7 @@ int ow_open(void) {
         pos_bytes!=sizeof position) ZeroMemory(&position,sizeof position);
     preferences_init();
     extras_init();
+    recovery_init();
     load_microphone();
     init_shortcut(window);
     font=make_font(19,FW_NORMAL);
@@ -673,6 +678,17 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
+                if (msg.wParam==RESTORE_CLIP || msg.wParam==CLEAR_RECOVERED) {
+                    if (phase || settings_dialog || has_pending()) continue;
+                    BOOL remove=msg.wParam==CLEAR_RECOVERED;
+                    if (MessageBox(NULL,remove?L"Удалить все аварийные копии звука со всех профилей?":
+                        L"Отправить сохранённые записи текущего профиля на прежний сервер? Результаты попадут в историю и буфер обмена.",
+                        TITLE,MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES) continue;
+                    if (!recovery_files(remove)) MessageBox(NULL,L"Нет новых записей для текущего профиля. Проверьте адреса и настройки серверов.",TITLE,MB_OK);
+                    home_update();
+                    if (has_pending()) return 14;
+                    continue;
+                }
                 if (msg.wParam==EXPAND) {
                     if (phase || settings_dialog) continue;
                     modal=TRUE; standby_close();

@@ -21,6 +21,7 @@ extern service Desktop {
     fn status(mode: i32, text: [u8]) = "ow_status"
     fn start() -> i32 = "ow_start"
     fn capture(stop: i32, mut dest: [u8]) -> i32 = "ow_capture"
+    fn snapshot(data: [u8]) = "ow_snapshot"
     fn speech(data: [u8]) -> i32 = "ow_speech"
     fn enqueue(pcm: [u8]) -> i32 = "ow_enqueue"
     fn dequeue(mut pcm: [u8]) -> i32 = "ow_dequeue"
@@ -103,6 +104,7 @@ fn pump(mut s: Session, stop: bool) needs { Desktop } {
         }
         return
     }
+    if count > 0 { Desktop.snapshot(s.pcm.view_of()) }
     if !s.preview || s.pending || count == 0 || s.pcm.len() - s.sent < 40000 { return }
     let signal = Desktop.speech(s.pcm.view_range(s.sent, s.pcm.len()))
     if signal == 0 {
@@ -366,6 +368,7 @@ fn run() needs { Desktop } {
             pump(mut mic, false)
         } else if event == 3 && mic.phase == .Recording {
             Desktop.stop_input()
+            Desktop.snapshot(mic.pcm.view_range(0, 0))
             mic = Session {}
             Desktop.status(4, "Запись отменена")
         } else if event == 3 && s.phase != .Idle {
