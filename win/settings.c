@@ -8,8 +8,17 @@ HWND settings_dialog;
 static int loading;
 // Keep the v0.2.1 credential IDs and Run value across the rename. Saving
 // settings refreshes the existing startup path without adding a second entry.
-static WCHAR editor_id[] = L"OpenWhisprLite/editor-v1";
-static WCHAR vault_id[] = L"OpenWhisprLite/remote-v1";
+static WCHAR editor_ids[][48]={L"OpenWhisprLite/editor-v1",L"BloodASR/work-editor",L"BloodASR/study-editor"};
+static WCHAR vault_ids[][48]={L"OpenWhisprLite/remote-v1",L"BloodASR/work-asr",L"BloodASR/study-asr"};
+static DWORD profile,previous;
+static const WCHAR prefs[]=L"Software\\BloodASR";
+static Settings probe;
+static BOOL probing,committed;
+#define vault_id vault_ids[profile]
+#define editor_id editor_ids[profile]
+static const WCHAR *profile_names[]={L"Основной",L"Работа",L"Учёба"};
+const WCHAR *profile_label(void) { return profile_names[profile]; }
+
 // Windows 10+ allows 5 * 512 bytes (the MinGW macro still uses the old 512 limit).
 _Static_assert(sizeof(Settings) <= 5 * 512, "credential too large");
 
@@ -70,7 +79,9 @@ static BOOL read_one(WCHAR *id, Settings *dest) {
     return FALSE;
 }
 
-BOOL load_settings(void) {
+static BOOL load_profile(void) {
+    SecureZeroMemory(&config,sizeof config);
+    SecureZeroMemory(&editor,sizeof editor);
     read_one(editor_id, &editor);
     if (read_one(vault_id, &config)) return TRUE;
     wcscpy(config.model, L"openai/whisper-large-v3-turbo");
@@ -78,6 +89,12 @@ BOOL load_settings(void) {
     config.enabled = TRUE;
     config.options = INSERT_TEXT;
     return FALSE;
+}
+
+BOOL load_settings(void) {
+    DWORD bytes=sizeof profile;
+    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"Profile",RRF_RT_REG_DWORD,NULL,&profile,&bytes)!=ERROR_SUCCESS || profile>=3) profile=0;
+    return load_profile();
 }
 
 static BOOL write_one(WCHAR *id, Settings *s) {
@@ -125,12 +142,16 @@ static BOOL save(HWND dlg) {
     if (!read_fields(dlg, 200, &a, FALSE) || !read_fields(dlg, 300, &b, FALSE)) {
         warning = L"Проверьте адреса, модели и ключи. Для HTTP нужно отдельное разрешение. "
                   L"Чтобы отключить LLM без настройки, очистите её адрес и ключ.";
+    } else if (failed_count() && (profile!=previous || wcscmp(a.url,config.url) || wcscmp(b.url,editor.url))) {
+        warning=L"Перед сменой сервера повторите отправку или удалите звук через меню в трее.";
     } else if (!write_one(vault_id, &a)) {
         warning = L"Не удалось сохранить настройки ASR в диспетчере учётных данных.";
     } else if (!write_one(editor_id, &b)) {
         write_one(vault_id, &config);
         warning = L"Не удалось сохранить параметры LLM.";
-    } else if (!set_startup(IsDlgButtonChecked(dlg, 401))) {
+    } else if (RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&profile,sizeof profile)!=ERROR_SUCCESS ||
+               !set_startup(IsDlgButtonChecked(dlg, 401))) {
+        RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&previous,sizeof previous);
         write_one(vault_id, &config);
         write_one(editor_id, &editor);
         warning = L"Не удалось изменить автозапуск. Проверьте права и длину пути к приложению.";
@@ -138,6 +159,7 @@ static BOOL save(HWND dlg) {
         if (!save_microphone(dlg)) MessageBox(dlg,L"Не удалось сохранить выбор микрофона.",TITLE,MB_ICONWARNING);
         config = a;
         editor = b;
+        committed=TRUE;
         ok = TRUE;
     }
     SecureZeroMemory(&a, sizeof a);
@@ -150,6 +172,10 @@ static void populate(HWND dlg, int base, const Settings *s) {
     SendDlgItemMessage(dlg, base+1, EM_SETLIMITTEXT, COUNT(s->url)-1, 0);
     SendDlgItemMessage(dlg, base+2, CB_LIMITTEXT, COUNT(s->model)-1, 0);
     SendDlgItemMessage(dlg, base+4, EM_SETLIMITTEXT, COUNT(s->key)-1, 0);
+    SendDlgItemMessage(dlg,base+2,CB_RESETCONTENT,0,0);
+    SetDlgItemText(dlg,base+4,L"");
+    CheckDlgButton(dlg,base+5,FALSE);
+    SendDlgItemMessage(dlg,base+4,EM_SETCUEBANNER,TRUE,(LPARAM)L"");
     SetDlgItemText(dlg, base+1, s->url);
     SendDlgItemMessage(dlg, base+1, EM_SETCUEBANNER, TRUE, (LPARAM)L"https://server/v1");
     SetDlgItemText(dlg, base+2, s->model);
@@ -163,11 +189,33 @@ static void populate(HWND dlg, int base, const Settings *s) {
 static void stop_lookup(HWND dlg) {
     KillTimer(dlg, 15);
     cancel_models();
+    probing=FALSE;
+    SecureZeroMemory(&probe,sizeof probe);
+    EnableWindow(GetDlgItem(dlg,210),TRUE);
+    EnableWindow(GetDlgItem(dlg,310),TRUE);
     loading = 0;
     EnableWindow(GetDlgItem(dlg, 209), TRUE);
     EnableWindow(GetDlgItem(dlg, 309), TRUE);
 }
 
+static void check_server(HWND dlg,int base) {
+    if (loading) return;
+    if (!read_fields(dlg,base,&probe,FALSE) || !*probe.url || !*probe.model) {
+        SecureZeroMemory(&probe,sizeof probe);
+        SetDlgItemText(dlg,410,L"Проверьте адрес и модель для теста.");
+        return;
+    }
+    probing=TRUE;
+    loading=base;
+    EnableWindow(GetDlgItem(dlg,210),FALSE); EnableWindow(GetDlgItem(dlg,310),FALSE);
+    EnableWindow(GetDlgItem(dlg,209),FALSE); EnableWindow(GetDlgItem(dlg,309),FALSE);
+    SetDlgItemText(dlg,410,base==200?L"Отправляю секунду тишины…":L"Отправляю тестовую фразу…");
+    send_command(base==200?26:27);
+    SetTimer(dlg,15,75,NULL);
+}
+const Settings *probe_settings(BOOL asr) {
+    return probing && loading==(asr?200:300)?&probe:NULL;
+}
 static void query(HWND dlg, int base) {
     Settings s = {0};
     if (!read_fields(dlg, base, &s, TRUE)) {
@@ -187,6 +235,17 @@ static void query(HWND dlg, int base) {
 void ow_models(int code, const char *names, size_t len) {
     HWND dlg = settings_dialog;
     if (!dlg || !loading) return;
+    if (probing) {
+        WCHAR value[160];
+        const WCHAR *service=loading==200?L"ASR":L"LLM";
+        if (code==200 && len) swprintf(value,COUNT(value),L"%ls отвечает. Формат ответа подходит.",service);
+        else if (code==200) swprintf(value,COUNT(value),L"%ls · HTTP 200, неожиданный формат ответа",service);
+        else if (code) swprintf(value,COUNT(value),L"%ls · HTTP %d. Проверьте адрес, ключ и модель.",service,code);
+        else swprintf(value,COUNT(value),L"%ls · нет связи. Проверьте адрес и сеть.",service);
+        stop_lookup(dlg);
+        SetDlgItemText(dlg,410,value);
+        return;
+    }
     HWND combo = GetDlgItem(dlg, loading + 2);
     stop_lookup(dlg);
     int n = 0;
@@ -265,12 +324,7 @@ static void check_level(HWND dlg) {
     if (GetTickCount()-started>=5000) end_test(dlg);
 }
 
-static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
-    (void)l;
-    if (msg == WM_INITDIALOG) {
-        style_dialog(dlg);
-        list_microphones(dlg);
-        SetDlgItemText(dlg,405,shortcut_label);
+static void fill_profile(HWND dlg) {
         CheckDlgButton(dlg,403,!(config.options & NO_HISTORY));
         EnableWindow(GetDlgItem(dlg,206),!(config.options & QUIET_MODE));
         populate(dlg, 200, &config);
@@ -279,6 +333,19 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         SetDlgItemText(dlg, 203, config.language);
         CheckDlgButton(dlg, 207, !!(config.options & INSERT_TEXT));
         CheckDlgButton(dlg, 402, !!(config.options & QUIET_MODE));
+}
+
+static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
+    (void)l;
+    if (msg == WM_INITDIALOG) {
+        style_dialog(dlg);
+        list_microphones(dlg);
+        SetDlgItemText(dlg,405,shortcut_label);
+        previous=profile; committed=FALSE;
+        for (int i=0;i<3;i++) SendDlgItemMessage(dlg,423,CB_ADDSTRING,0,(LPARAM)profile_names[i]);
+        SendDlgItemMessage(dlg,423,CB_SETCURSEL,profile,0);
+        EnableWindow(GetDlgItem(dlg,423),!failed_count());
+        fill_profile(dlg);
         CheckDlgButton(dlg, 401, startup_enabled());
         return TRUE;
     }
@@ -292,6 +359,18 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
+        if (id==423 && HIWORD(w)==CBN_SELCHANGE) {
+            int next=(int)SendDlgItemMessage(dlg,423,CB_GETCURSEL,0,0);
+            if (next>=0 && next<3 && !failed_count()) {
+                stop_lookup(dlg);
+                profile=(DWORD)next;
+                load_profile();
+                fill_profile(dlg);
+                SetDlgItemText(dlg,410,L"Выбран другой профиль. Нажмите «Сохранить» для переключения.");
+            }
+            return TRUE;
+        }
+        if ((id==210 || id==310) && HIWORD(w)==BN_CLICKED) { check_server(dlg,id-10); return TRUE; }
         if (id==421 && HIWORD(w)==BN_CLICKED) { test_level(dlg); return TRUE; }
         if (id==405 && HIWORD(w)==BN_CLICKED) choose_key(dlg);
         if (id==IDOK || id==IDCANCEL) end_test(dlg);
@@ -307,7 +386,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if (id == IDCANCEL || (id == IDOK && save(dlg))) DestroyWindow(dlg);
     }
     if (msg == WM_CLOSE) { DestroyWindow(dlg); return TRUE; }
-    if (msg == WM_DESTROY) { end_test(dlg); stop_lookup(dlg); settings_dialog = NULL; home_update(); }
+    if (msg == WM_DESTROY) { end_test(dlg); stop_lookup(dlg); if (!committed && profile!=previous) { profile=previous; load_profile(); } settings_dialog = NULL; home_update(); }
     return FALSE;
 }
 
@@ -327,7 +406,7 @@ BOOL edit_settings(void) {
 int ow_preview(void) { return config.enabled && !(config.options & QUIET_MODE); }
 
 uint64_t ow_option(int which, char *out, size_t cap) {
-    const WCHAR *value = which == 2 ? (editor.enabled ? editor.model : L"") :
+    const WCHAR *value = which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
         which == 1 ? config.language : (*config.url ? config.model : L"");
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, out, (int)cap, NULL, NULL);
     return n > 0 ? (uint64_t)n - 1 : 0;

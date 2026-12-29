@@ -110,14 +110,14 @@ static int launch(int slot, const Settings *endpoint, const char *boundary, size
         if (!j->body) { free(j); return 0; }
         memcpy(j->body, data, size);
     }
-    j->catalog = slot == 2;
+    j->catalog = slot == 2 && !size;
     j->llm = !len && !j->catalog;
     j->length = (DWORD)size;
     j->settings = *endpoint;
     j->preview = slot != 1;
     WCHAR delim[71] = {0};
     for (size_t n=0; n<len; n++) delim[n] = (WCHAR)boundary[n];
-    const WCHAR *type = slot == 2 ? L"Accept: application/json" :
+    const WCHAR *type = j->catalog ? L"Accept: application/json" :
         len ? L"Content-Type: multipart/form-data; boundary=" : L"Content-Type: application/json";
     int written = swprintf(j->headers, COUNT(j->headers), L"%ls%ls%ls%ls\r\n",
         type, delim, *endpoint->key ? L"\r\nAuthorization: Bearer " : L"", endpoint->key);
@@ -138,8 +138,8 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     if (!response_ready(slot)) return 0;
     Job *j = jobs[slot];
     int code = j->status;
-    if (!j->catalog) record_latency(slot,j->llm,j->elapsed);
-    if (!j->catalog && !file_active()) {
+    if (slot!=2) record_latency(slot,j->llm,j->elapsed);
+    if (slot!=2 && !file_active()) {
         trace_stage(j->llm?"llm.http":j->preview?"preview.http":"asr.http",(DWORD)code);
         if (!code) trace_stage("winhttp.error",j->error);
     }
@@ -151,6 +151,10 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     return code;
 }
 int ow_submit(int slot, const char *boundary, size_t len, const uint8_t *data, size_t size) {
+    if (slot==2) {
+        const Settings *settings=probe_settings(len!=0);
+        return settings && launch(2,settings,boundary,len,data,size);
+    }
     if (!len && !editor.enabled) return 0;
     return launch(slot, len ? &config : &editor, boundary, len, data, size);
 }

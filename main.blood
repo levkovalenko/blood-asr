@@ -188,12 +188,22 @@ fn failure(stage: str, code: i32) -> str {
     "$stage · ошибка сети или тайм-аут"
 }
 
-fn handle_reply(mut s: Session, mut history: History, slot: i32) needs { Desktop } {
+fn handle_reply(mut s: Session, mut history: History, slot: i32, checking: i32) needs { Desktop } {
     let data = std.bytes.Bytes.zeroed(262144)
     let size = 0u64
     let code = Desktop.receive(slot, mut data.slice_mut(0, 262144), mut size)
     let payload = data.view_range(0, size)
     if slot == 2 {
+        if checking == 26 && code == 200 && option(3) != "" {
+            let parsed = try std.json.decode_bytes<Transcript>(payload)
+            if parsed is .Ok(_asr) { Desktop.models(code, "ok") }
+            else { Desktop.models(code, "") }
+            return
+        }
+        if checking == 27 && code == 200 && option(3) != "" {
+            Desktop.models(code, if edited_text(payload) != "" { "ok" } else { "" })
+            return
+        }
         let models = if code == 200 { model_list(payload) } else { "" }
         Desktop.models(code, models)
         return
@@ -261,12 +271,24 @@ fn handle_reply(mut s: Session, mut history: History, slot: i32) needs { Desktop
     }
 }
 
+fn check_server(asr: bool) -> bool needs { Desktop } {
+    let model = option(3)
+    if model == "" || !safe_field(model) { return false }
+    if asr {
+        let silence = std.bytes.Bytes.zeroed(BYTES_PER_SEC)
+        let body = multipart(silence.view_of(), model, option(4), false)
+        return Desktop.submit(2, BOUNDARY, body) != 0
+    }
+    Desktop.submit(2, "", edit_request(model, "Проверка связи.")) != 0
+}
+
 fn run() needs { Desktop } {
     if Desktop.open() == 0 { return }
     defer Desktop.close()
     let s = Session {}
     let history = History {}
     let mic = Session {}
+    let checking = 0
     while true {
         let state = if mic.phase == .Recording { 1 } else {
             match s.phase { .Idle => 0, .Reading => 3, _ => 2 }
@@ -324,15 +346,19 @@ fn run() needs { Desktop } {
         } else if event == 5 && s.phase == .Idle {
             let _ok = Desktop.settings()
         } else if event == 6 {
-            handle_reply(mut mic, mut history, 0)
+            handle_reply(mut mic, mut history, 0, 0)
         } else if event == 7 {
-            handle_reply(mut s, mut history, 1)
+            handle_reply(mut s, mut history, 1, 0)
         } else if event == 9 && s.phase == .Idle {
             s = start_file()
         } else if event == 10 && s.phase == .Reading {
             next_batch(mut s)
+        } else if event == 26 || event == 27 {
+            checking = event
+            if !check_server(event == 26) { Desktop.models(0, "") }
         } else if event == 12 {
-            handle_reply(mut s, mut history, 2)
+            handle_reply(mut s, mut history, 2, checking)
+            checking = 0
         }
     }
 }

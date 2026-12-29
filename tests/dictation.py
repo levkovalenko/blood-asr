@@ -79,6 +79,12 @@ class Server(BaseHTTPRequestHandler):
         self.send_json({"data":[{"id":"test-whisper"}]})
     def do_POST(self):
         body=self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path=="/v1/chat/completions":
+            req=json.loads(body)
+            assert req["model"]=="test-editor"
+            assert req["messages"][1]["content"]=="Проверка связи."
+            self.send_json({"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]})
+            return
         assert self.path=="/v1/audio/transcriptions"
         hdr=f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
         parts={p.get_param("name",header="content-disposition"):p for p in BytesParser(policy=default).parsebytes(hdr+body).iter_parts()}
@@ -89,6 +95,9 @@ class Server(BaseHTTPRequestHandler):
         with wave.open(io.BytesIO(parts["file"].get_payload(decode=True))) as f:
             assert f.getframerate()==16000 and f.getsampwidth()==2 and f.getnchannels()==1
             pcm=f.readframes(f.getnframes())
+        if len(pcm)==32000 and not any(pcm):
+            self.send_json({"text":""})
+            return
         if scenario and name=="recording.wav":
             recordings.append(pcm)
             tag=scenario.pop(0)
@@ -138,6 +147,13 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         post(ctrl(dlg,209),245,0,0)
         wait("GET models via Windows",lambda:txt(ctrl(dlg,202))=="test-whisper")
         send(ctrl(dlg,202),0x14f,0,0)
+        post(ctrl(dlg,210),245,0,0)
+        wait("ASR test WAV",lambda:txt(ctrl(dlg,410)).startswith("ASR отвечает"))
+        fill(dlg,301,f"http://127.0.0.1:{http.server_port}/v1")
+        fill(dlg,302,"test-editor")
+        send(ctrl(dlg,308),241,1,0)
+        post(ctrl(dlg,310),245,0,0)
+        wait("LLM test POST",lambda:txt(ctrl(dlg,410)).startswith("LLM отвечает"))
         post(ctrl(dlg,1),245,0,0)
         wait("Save settings",lambda:not visible(dlg))
         assert not visible(panel)

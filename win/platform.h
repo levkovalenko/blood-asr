@@ -123,3 +123,5 @@ BOOL has_signal(const uint8_t *p,size_t n);
 BOOL hold_pressed(void);
 int shortcut_action(WPARAM id);
 void release_extra(void);
+const Settings *probe_settings(BOOL asr);
+const WCHAR *profile_label(void);

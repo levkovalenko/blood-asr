@@ -4,6 +4,7 @@
 #define HOT_WIN 16
 #define DEFAULT_KEY MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT)
 static HWND receiver, picker;
+static BOOL choosing;
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static UINT active_id;
 static WORD bound, candidate;
@@ -29,7 +30,7 @@ void release_extra(void) {
     for (int i=0;i<3;i++) if (extra_id[i]) UnregisterHotKey(receiver,(int)extra_id[i]);
 }
 static HHOOK modifier_hook;
-static BOOL choosing;
+
 WCHAR shortcut_label[100]=L"Выбрать клавиши";
 
 BOOL is_shortcut(WPARAM id) { return !choosing && active_id && id==active_id; }
