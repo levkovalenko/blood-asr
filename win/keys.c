@@ -3,7 +3,7 @@
 #include <stdio.h>
 #define HOT_WIN 16
 #define DEFAULT_KEY MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT)
-static HWND receiver;
+static HWND receiver, picker;
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static UINT active_id;
 static WORD bound, candidate;
@@ -126,6 +126,12 @@ static void show_candidate(HWND dlg,WORD value) {
         L"Первое нажатие начинает запись, второе завершает.");
 }
 
+BOOL capture_registered(WPARAM id) {
+    if (!picker || id!=active_id || GetFocus()!=GetDlgItem(picker,406)) return FALSE;
+    show_candidate(picker,bound);
+    return TRUE;
+}
+
 static LRESULT CALLBACK capture(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     (void)id; (void)data;
     if (msg==WM_GETDLGCODE && wp!=VK_TAB && wp!=VK_ESCAPE && wp!=VK_RETURN) return DLGC_WANTALLKEYS;
@@ -144,6 +150,7 @@ static LRESULT CALLBACK capture(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,
 
 static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (msg==WM_INITDIALOG) {
+        picker=dlg;
         style_dialog(dlg);
         SetWindowSubclass(GetDlgItem(dlg,406),capture,1,0);
         show_candidate(dlg,current_key());
@@ -178,6 +185,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
 void choose_key(HWND parent) {
     choosing=TRUE;
     DialogBox(GetModuleHandle(NULL),MAKEINTRESOURCE(104),parent,shortcut_proc);
+    picker=NULL;
     choosing=FALSE;
     armed=other_key=FALSE;
     if (settings_dialog) SetDlgItemText(settings_dialog,405,shortcut_label);

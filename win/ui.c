@@ -249,6 +249,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     switch (msg) {
+    case WM_HOTKEY:
+        if (capture_registered(w)) return 0;
+        break;
     case TRAY_EVENT:
         if (modal) return 0;
         if (l == WM_RBUTTONUP) menu();
@@ -302,6 +305,7 @@ void ow_status(int mode,const char *text,size_t len) {
     WCHAR *msg=wide(text,len,&n);
     if (!msg) return;
     if (mode==6) { keep_tail(msg); has_preview=TRUE; free(msg); return; }
+    BOOL delivered=recorded_text;
     if (mode==3 && opening_mic) {
         WCHAR reason[256];
         microphone_failure(reason,COUNT(reason));
@@ -343,7 +347,7 @@ void ow_status(int mode,const char *text,size_t len) {
         if (mode>=3) recorded_text=FALSE;
     }
     // A warning after delivery may have private text in the body.
-    BOOL mask_body=mode==3 && (config.options&QUIET_MODE) && wcscmp(caption,L"BloodASR    ·    Внимание");
+    BOOL mask_body=mode==3 && (config.options&QUIET_MODE) && delivered;
     free(msg);
     int previous_tone=tone;
     tone=mode;
@@ -355,7 +359,7 @@ void ow_status(int mode,const char *text,size_t len) {
         swprintf(icon.szTip,COUNT(icon.szTip),L"%.120ls",tone==1?L"Идёт запись":tone==2?caption:shortcut_label);
         Shell_NotifyIcon(NIM_MODIFY,&icon);
     }
-    home_activity(mode,caption,words_live);
+    home_activity(mode,caption,mode==3 && delivered?caption:words_live);
     if (quiet && !error) {
         KillTimer(window,43);
         ShowWindow(window,SW_HIDE);

@@ -94,3 +94,4 @@ int test_microphone(HWND dlg);
 void microphone_failure(WCHAR *out,size_t cap);
 void home_level(void);
 void trace_stage(const char *event,DWORD value);
+BOOL capture_registered(WPARAM id);

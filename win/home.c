@@ -201,6 +201,9 @@ static void banner(HDC dc,int w) {
     } else if (failed) {
         title=L"Проверьте диктовку";
         tip=snippet;
+    } else if (config.options&QUIET_MODE) {
+        title=L"Панель диктовки скрыта";
+        tip=L"Для показа панели снимите флажок в настройках.";
     } else if (!*config.url) {
         title=L"Подключите распознавание";
         tip=L"Добавьте сервер и выберите модель Whisper";
@@ -269,11 +272,11 @@ static void row(DRAWITEMSTRUCT *d) {
     SYSTEMTIME t=e->time;
     swprintf(meta,COUNT(meta),L"%02u.%02u.%04u в %02u:%02u    ·    %ls    ·    %ls    ·    Слов %lu",
         t.wDay,t.wMonth,t.wYear,t.wHour,t.wMinute,e->file?L"Файл":L"Диктовка",elapsed,e->words);
-    label(dc,normal,e->snippet,x+58,y+10,w-192,30,INK,ONE);
-    label(dc,small,meta,x+58,y+39,w-192,24,SUB,ONE);
-    box(dc,r.right-123,y+21,120,36,chosen?PAPER:TINT,10);
-    art(dc,IDI_COPY,r.right-116,y+28,22);
-    label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-94,y+20,90,38,RED,CENTER);
+    label(dc,normal,e->snippet,x+58,y+10,w-212,30,INK,ONE);
+    label(dc,small,meta,x+58,y+39,w-212,24,SUB,ONE);
+    box(dc,r.right-143,y+21,140,36,chosen?PAPER:TINT,10);
+    art(dc,IDI_COPY,r.right-136,y+28,22);
+    label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-111,y+20,108,38,RED,CENTER);
     box(dc,x,y+77,w,1,RULE,0);
 }
 
@@ -359,13 +362,25 @@ static void open_entry(int row_index) {
 
 static LRESULT CALLBACK list_input(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     (void)id; (void)data;
-    if (msg==WM_SETCURSOR) { SetCursor(LoadCursor(NULL,IDC_HAND)); return TRUE; }
+    if (msg==WM_SETCURSOR && LOWORD(lp)==HTCLIENT) {
+        POINT p;
+        GetCursorPos(&p); ScreenToClient(h,&p);
+        DWORD item=(DWORD)SendMessage(h,LB_ITEMFROMPOINT,0,MAKELPARAM(p.x,p.y));
+        RECT line;
+        if (!HIWORD(item) && SendMessage(h,LB_GETITEMRECT,LOWORD(item),(LPARAM)&line)!=LB_ERR && PtInRect(&line,p)) {
+            SetCursor(LoadCursor(NULL,IDC_HAND)); return TRUE;
+        }
+    }
     if (msg==WM_LBUTTONUP) {
         DWORD item=(DWORD)SendMessage(h,LB_ITEMFROMPOINT,0,lp);
         LRESULT r=DefSubclassProc(h,msg,wp,lp);
         if (!HIWORD(item) && LOWORD(item)<SendMessage(h,LB_GETCOUNT,0,0)) {
             RECT bounds; GetClientRect(h,&bounds);
-            if (GET_X_LPARAM(lp)>bounds.right-124) copy_entry(selected[LOWORD(item)]);
+            RECT line;
+            SendMessage(h,LB_GETITEMRECT,LOWORD(item),(LPARAM)&line);
+            int y=GET_Y_LPARAM(lp)-line.top;
+            if (y<0 || y>=line.bottom-line.top) return r;
+            if (GET_X_LPARAM(lp)>bounds.right-144 && y>=16 && y<=62) copy_entry(selected[LOWORD(item)]);
             else open_entry(LOWORD(item));
         }
         return r;

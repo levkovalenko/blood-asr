@@ -31,10 +31,15 @@ static void append_log(const WCHAR *line) {
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg == WM_INITDIALOG) {
-        set_dialog_icons(dlg);
+        style_dialog(dlg);
         SendDlgItemMessage(dlg, 502, PBM_SETRANGE32, 0, 1000);
         SendDlgItemMessage(dlg, 504, EM_SETLIMITTEXT, 70000, 0);
         return TRUE;
+    }
+    if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==507); return TRUE; }
+    if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC) {
+        SetBkColor((HDC)w,RGB(255,255,255));
+        return (INT_PTR)GetStockObject(WHITE_BRUSH);
     }
     if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
         if (source) cancel_from_window();

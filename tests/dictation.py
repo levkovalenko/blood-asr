@@ -135,21 +135,40 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             time.sleep(.08)
             u.mouse_event(4,0,0,0,0)
         click(613)
-        shortcut()
+        for k in (17,18,32):
+            key(k,0,0,0)
         wait("shortcut from inside BloodASR",lambda:visible(panel),3)
-        def stable_record(seconds):
+        getdc=api("GetDC",w.HDC,w.HWND)
+        releasedc=api("ReleaseDC",c.c_int,w.HWND,w.HDC)
+        pixel=c.WinDLL("gdi32").GetPixel
+        pixel.argtypes=[w.HDC,c.c_int,c.c_int]
+        pixel.restype=w.DWORD
+        def stable_record(seconds,repeat=False):
             deadline=time.monotonic()+seconds
             samples=0
             worst=0
             while time.monotonic()<deadline:
                 start=time.monotonic()
+                if repeat: key(32,0,0,0)
                 assert visible(panel),"panel disappeared"
                 assert txt(ctrl(home,610))=="Завершить","recording interrupted"
+                dc=getdc(panel)
+                try:
+                    background=pixel(dc,16,75)
+                    stop_color=pixel(dc,512,24)
+                finally:
+                    releasedc(panel,dc)
+                assert background==0x221a20,hex(background)
+                assert stop_color in (0x421fbf,0x5a39ec),hex(stop_color)
                 worst=max(worst,time.monotonic()-start)
                 samples+=1
                 time.sleep(.025)
             print("PASS: overlay stable",samples,"samples, max UI ping",round(worst*1000),"ms",flush=True)
-        stable_record(4.15)
+        stable_record(.75,repeat=True)
+        for k in (32,18,17):
+            key(k,0,2,0)
+        print("PASS: held keys and repeated Space do not toggle the recording",flush=True)
+        stable_record(3.4)
         click(610)
         wait("mouse stops hotkey recording",lambda:txt(ctrl(home,610))=="Диктовать",30)
         wait("finished status hides",lambda:not visible(panel),6)
@@ -169,6 +188,9 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             wait("capture "+label,lambda:txt(ctrl(picker,406))==label,3)
             click(1,picker)
             wait("apply "+label,lambda:txt(ctrl(home,616))==label)
+        set_key((17,16),"Ctrl + Shift")
+        chord(17,67)
+        assert not visible(panel)
         for keys,label in [((119,),"F8"),((17,32),"Ctrl + Space")]:
             set_key(keys,label)
             chord(*keys)
@@ -176,6 +198,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             stable_record(.5)
             chord(27)
             wait("cancel "+label,lambda:not visible(panel),6)
+            if label=="F8": set_key(keys,label)
         set_key((17,18,32),"Ctrl + Alt + Space")
         post(home,16,0,0)
         wait("close to tray",lambda:not visible(home))
@@ -209,3 +232,29 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         client.terminate()
         client.wait()
         http.shutdown()
+
+# Run the shipping executable with no hardware dependency. The stored device
+# name intentionally does not exist on this disposable Windows host.
+if not whisper:
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\BloodASR",0,winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k,"InputDevice",0,winreg.REG_SZ,"BloodASR-absent-fixture")
+        try:
+            home=None
+            client=subprocess.Popen([str(Path("../bundle/BloodASR.exe").resolve()),"--background"])
+            try:
+                profile=Path(os.environ["LOCALAPPDATA"])/"BloodASR"
+                wait("real EXE starts in tray",lambda:"background" in (profile/"startup.log").read_text())
+                panel=find("OWLiteWindow","BloodASR")
+                assert panel and not visible(panel) and not find("BloodASRHome",None)
+                shortcut()
+                wait("missing microphone shows error over other windows",
+                     lambda:visible(panel) and "mic.winmm=2" in (profile/"dictation.log").read_text())
+                time.sleep(.5)
+                assert visible(panel)
+                print("PASS: packaged EXE, background hotkey, disconnected microphone",flush=True)
+            finally:
+                client.terminate()
+                client.wait()
+        finally:
+            winreg.DeleteValue(k,"InputDevice")
