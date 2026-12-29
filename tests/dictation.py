@@ -1,0 +1,139 @@
+"""Drive a real hotkey in a disposable Windows session. No user's microphone or credentials."""
+import ctypes as c
+from ctypes import wintypes as w
+from email.parser import BytesParser
+from email.policy import default
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import threading
+import time
+import wave
+
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+u=c.WinDLL("user32", use_last_error=True)
+def api(name, result, *args):
+    f=getattr(u,name)
+    f.restype=result
+    f.argtypes=args
+    return f
+find=api("FindWindowW",w.HWND,w.LPCWSTR,w.LPCWSTR)
+ctrl=api("GetDlgItem",w.HWND,w.HWND,c.c_int)
+send=api("SendMessageW",c.c_ssize_t,w.HWND,w.UINT,w.WPARAM,w.LPARAM)
+post=api("PostMessageW",w.BOOL,w.HWND,w.UINT,w.WPARAM,w.LPARAM)
+visible=api("IsWindowVisible",w.BOOL,w.HWND)
+foreground=api("GetForegroundWindow",w.HWND)
+focus=api("SetForegroundWindow",w.BOOL,w.HWND)
+key=api("keybd_event",None,w.BYTE,w.BYTE,w.DWORD,c.c_size_t)
+def txt(h):
+    value=c.create_unicode_buffer(1024)
+    if h: send(h,13,1024,c.addressof(value))
+    return value.value
+def fill(h,id,text):
+    box=ctrl(h,id)
+    buf=c.create_unicode_buffer(text)
+    assert box and send(box,12,0,c.addressof(buf)),id
+    assert txt(box)==text,(id,txt(box))
+def wait(label,fn,timeout=8):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        val=fn()
+        if val:
+            print("PASS:",label,flush=True)
+            return val
+        if client.poll() is not None: raise RuntimeError(f"Exited {client.returncode:#x} at {label}")
+        time.sleep(.05)
+    print("Foreground:",txt(foreground()),"Recorder:",txt(ctrl(home,610)),flush=True)
+    raise RuntimeError("timeout at "+label)
+def shortcut():
+    for k in (17,18,32):
+        key(k,0,0,0)
+    for k in (32,18,17):
+        key(k,0,2,0)
+
+calls=[]
+class Server(BaseHTTPRequestHandler):
+    def send_json(self,obj):
+        body=json.dumps(obj,ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        assert self.path=="/v1/models"
+        self.send_json({"data":[{"id":"test-whisper"}]})
+    def do_POST(self):
+        body=self.rfile.read(int(self.headers["Content-Length"]))
+        assert self.path=="/v1/audio/transcriptions"
+        hdr=f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
+        parts={p.get_param("name",header="content-disposition"):p for p in BytesParser(policy=default).parsebytes(hdr+body).iter_parts()}
+        assert parts["model"].get_payload(decode=True)==b"test-whisper"
+        assert parts["language"].get_payload(decode=True)==b"en"
+        assert parts["response_format"].get_payload(decode=True)==b"json"
+        name=parts["file"].get_filename()
+        with wave.open(io.BytesIO(parts["file"].get_payload(decode=True))) as f:
+            assert f.getframerate()==16000 and f.getsampwidth()==2 and f.getnchannels()==1
+            pcm=f.readframes(f.getnframes())
+        assert len(pcm)>=64000 and any(pcm)
+        print("WinHTTP received",name,len(pcm),flush=True)
+        if name=="preview.wav":
+            text="Промежуточный текст"
+        elif whisper:
+            samples=np.frombuffer(pcm,dtype=np.int16).astype(np.float32)/32768
+            text="".join(s.text for s in whisper.transcribe(samples)).strip()
+            print("Whisper result:",text,flush=True)
+            assert "fox" in text.lower() or "dog" in text.lower(),text
+        else: text="Проверка распознавания речи."
+        calls.append((name,text))
+        self.send_json({"text":text,"usage":{"type":"duration","seconds":len(pcm)//32000}})
+
+whisper=None
+if Path("ggml-tiny.en.bin").exists():
+    import numpy as np
+    from pywhispercpp.model import Model
+    whisper=Model("ggml-tiny.en.bin",language="en",n_threads=2,print_progress=False,print_realtime=False)
+with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
+    threading.Thread(target=http.serve_forever,daemon=True).start()
+    client=subprocess.Popen([str(Path("dictation-test.exe").resolve())])
+    home=None
+    try:
+        home=wait("dashboard",lambda:find("BloodASRHome",None))
+        panel=find("OWLiteWindow","BloodASR")
+        post(ctrl(home,612),245,0,0)
+        dlg=wait("Settings button",lambda:find("#32770","BloodASR    /    Настройки"))
+        fill(dlg,201,f"http://127.0.0.1:{http.server_port}/v1")
+        fill(dlg,203,"en")
+        send(ctrl(dlg,208),241,1,0)
+        post(ctrl(dlg,209),245,0,0)
+        wait("GET models via Windows",lambda:txt(ctrl(dlg,202))=="test-whisper")
+        send(ctrl(dlg,202),0x14f,0,0)
+        post(ctrl(dlg,1),245,0,0)
+        wait("Save settings",lambda:not visible(dlg))
+        assert not visible(panel)
+        target=subprocess.Popen([str(Path("desktop-test.exe").resolve()),"editor"])
+        try:
+            field=wait("target editor",lambda:find("Edit",None))
+            focus(field)
+            time.sleep(.15)
+            shortcut()
+            wait("real shortcut shows recording overlay",lambda:visible(panel),3)
+            assert txt(ctrl(home,610))=="Завершить"
+            wait("preview request",lambda:calls and calls[0][0]=="preview.wav",5)
+            time.sleep(2.1)
+            assert visible(panel)
+            shortcut()
+            wait("final ASR response",lambda:any(n=="recording.wav" for n,_ in calls),35)
+            result=next(t for n,t in calls if n=="recording.wav")
+            wait("final text pasted at cursor",lambda:txt(field)==result)
+            wait("history result",lambda:send(ctrl(home,614),0x18b,0,0)>0)
+        finally:
+            target.terminate()
+            target.wait()
+    finally:
+        client.terminate()
+        client.wait()
+        http.shutdown()

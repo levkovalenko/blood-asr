@@ -25,13 +25,19 @@ jobs:
       - name: Install host tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 libcurl4-openssl-dev
+          sudo apt-get install -y --no-install-recommends clang-19 libcurl4-openssl-dev espeak-ng sox
       - name: Verify dependencies, build and test
-        run: BUILD_UI_TEST=1 bash scripts/ci.sh
+        run: |
+          BUILD_UI_TEST=1 bash scripts/ci.sh
+          espeak-ng -v en-us -s 150 -w out/speech.wav "The quick brown fox jumps over the lazy dog."
+          sox out/speech.wav -r 16000 -c 1 -b 16 -e signed-integer -t raw out/speech.pcm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-test
-          path: out/desktop-test.exe
+          path: |
+            out/desktop-test.exe
+            out/dictation-test.exe
+            out/speech.pcm
           if-no-files-found: error
       - name: Check release mode
         id: meta
@@ -143,6 +149,26 @@ jobs:
           name: desktop-screens
           path: out/ui/*.bmp
           retention-days: 5
+      - name: Windows end to end dictation through WinHTTP
+        timeout-minutes: 2
+        shell: pwsh
+        working-directory: out/ui
+        run: |
+          $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "./dictation-profile").FullName
+          python -u ../../tests/dictation.py
+          if ($LASTEXITCODE) { throw 'Dictation failed' }
+      - name: Recognize test speech with Whisper on CPU
+        timeout-minutes: 4
+        shell: pwsh
+        working-directory: out/ui
+        run: |
+          $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "./speech-profile").FullName
+          python -m pip install --only-binary=:all: pywhispercpp==1.5.3 numpy
+          if ($LASTEXITCODE) { throw 'Test model dependencies unavailable' }
+          curl.exe -fsSL --retry 2 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin' -o ggml-tiny.en.bin
+          if ((Get-FileHash ggml-tiny.en.bin).Hash -ne '921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f') { throw 'Model checksum mismatch' }
+          python -u ../../tests/dictation.py
+          if ($LASTEXITCODE) { throw 'Whisper transcription failed' }
       - name: Build installer and test wizard, install, startup and uninstall
         if: env.MODE == 'unsigned'
         shell: pwsh

@@ -41,7 +41,7 @@ static int editor_child(void) {
     CHECK(h);
     SetProp(h,L"BloodASRTest",(HANDLE)1);
     SetForegroundWindow(h); SetFocus(h);
-    for (int i=0; i<45 && IsWindow(h); ++i) pump();
+    for (int i=0; i<240 && IsWindow(h); ++i) pump();
     return 0;
 }
 
