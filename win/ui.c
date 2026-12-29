@@ -683,7 +683,10 @@ int ow_next(int next_phase) {
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
                 if (msg.wParam==UPDATES || msg.wParam==IMPORT_URL || msg.wParam==UPDATE_READY) {
-                    if (phase || settings_dialog || final_busy() || has_pending()) continue;
+                    if (phase || settings_dialog || final_busy() || has_pending() || file_active()) {
+                        if (msg.wParam==UPDATE_READY) SetTimer(window,95,1200,NULL);
+                        continue;
+                    }
                     modal=TRUE; standby_close();
                     HWND owner=FindWindow(L"BloodASRHome",NULL);
                     int next=network_action(IsWindowVisible(owner)?owner:NULL,(int)msg.wParam);

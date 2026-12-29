@@ -252,6 +252,19 @@ int test_update_download(void) {
     task.digest[0]^=1;
     if (get_resource(task.url,FALSE) || GetFileAttributes(task.dest)!=INVALID_FILE_ATTRIBUTES) return 4;
     puts("PASS: live GitHub manifest and known installer, mismatched digest rejected without installation");
+    ZeroMemory(&task,sizeof task);
+    task.media=TRUE;
+    wcscpy(task.dest,L"download-check.wav");
+    wcscpy(task.url,L"http://example.invalid/silence.wav");
+    worker(NULL);
+    if (task.result || GetFileAttributes(task.dest)!=INVALID_FILE_ATTRIBUTES) return 5;
+    wcscpy(task.url,L"https://raw.githubusercontent.com/levkovalenko/blood-asr/master/tests/silence.wav");
+    worker(NULL);
+    if (task.result!=2 || task.received!=3244) return 6;
+    task.result=0;
+    worker(NULL);
+    if (task.result || !DeleteFile(task.dest)) return 7;
+    puts("PASS: HTTPS audio download, plain HTTP rejected, no overwrite");
     return 0;
 }
 #endif
