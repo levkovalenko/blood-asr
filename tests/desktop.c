@@ -79,6 +79,10 @@ static void CALLBACK style_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
 int main(int argc, char **argv) {
     (void)argv;
     CHECK(getenv("RUNNER_ENVIRONMENT") && !strcmp(getenv("RUNNER_ENVIRONMENT"),"github-hosted"));
+    if (argc>1 && !strcmp(argv[1],"update-test")) {
+        extern int test_update_download(void);
+        return test_update_download();
+    }
     if (argc>1) return editor_child();
     CHECK(ow_open());
     HWND app=FindWindow(L"BloodASRHome",NULL), overlay=FindWindow(L"OWLiteWindow",L"BloodASR");

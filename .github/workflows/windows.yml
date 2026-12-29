@@ -29,6 +29,12 @@ jobs:
       - name: Verify dependencies, build and test
         run: |
           BUILD_UI_TEST=1 bash scripts/ci.sh
+          espeak-ng -v en-us+m3 -p 25 -w out/voice1.wav "I can hear you clearly. Please continue the demonstration."
+          espeak-ng -v en-us+f3 -p 72 -w out/voice2.wav "Thank you for joining us. I can start in a minute."
+          espeak-ng -v en-us+m3 -p 25 -w out/voice3.wav "Please send us a copy of the report by Friday morning."
+          for i in 1 2 3; do sox out/voice$i.wav -r 16000 -c 1 -b 16 -e signed-integer -t raw out/voice$i.pcm; done
+          cc -std=c17 tests/voices.c -lm -o out/voices
+          stdbuf -o0 out/voices out/voice{1,2,3}.pcm
           espeak-ng -v en-us -s 150 -w out/speech.wav "The quick brown fox jumps over the lazy dog."
           sox out/speech.wav -r 16000 -c 1 -b 16 -e signed-integer -t raw out/speech.pcm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -149,6 +155,13 @@ jobs:
           name: desktop-screens
           path: out/ui/*.bmp
           retention-days: 5
+      - name: Verify the updater on a published installer without running it
+        if: github.event_name == 'push' && github.repository == 'levkovalenko/blood-asr'
+        shell: pwsh
+        working-directory: out/ui
+        run: |
+          ./desktop-test.exe update-test
+          if ($LASTEXITCODE) { throw "Update verification failed with code $LASTEXITCODE" }
       - name: Windows end to end dictation through WinHTTP
         timeout-minutes: 4
         shell: pwsh

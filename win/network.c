@@ -239,3 +239,19 @@ int network_action(HWND owner,int action) {
     MessageBox(owner,L"Не удалось запустить установщик. Откройте страницу релизов GitHub.",TITLE,MB_ICONERROR);
     return 0;
 }
+#ifdef BLOOD_NETWORK_FIXTURE
+// Only compiled into the standalone Windows test executable. No installation.
+int test_update_download(void) {
+    BOOL newer=FALSE;
+    if (!get_resource(MANIFEST,TRUE) || !update_manifest(task.manifest,task.version,task.digest,&newer)) return 1;
+    const char *prior="0.4.0\n81108a85958d1c330f3151235e23cd3a978216489057a244a3db79bda01b708d\n";
+    if (!update_manifest(prior,task.version,task.digest,&newer) || newer) return 2;
+    wcscpy(task.dest,L"update-test.part");
+    swprintf(task.url,COUNT(task.url),SETUP,task.version);
+    if (!get_resource(task.url,FALSE) || task.received<100000 || !DeleteFile(task.dest)) return 3;
+    task.digest[0]^=1;
+    if (get_resource(task.url,FALSE) || GetFileAttributes(task.dest)!=INVALID_FILE_ATTRIBUTES) return 4;
+    puts("PASS: live GitHub manifest and known installer, mismatched digest rejected without installation");
+    return 0;
+}
+#endif

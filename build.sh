@@ -40,7 +40,7 @@ x86_64-w64-mingw32-windres -c 65001 -i win/panel.rc -o "$dir/panel.o"
   -o "$dir/BloodASR.exe"
 if [[ "${BUILD_UI_TEST:-}" == 1 ]]; then
 "$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
-  tests/desktop.c "$dir/resources.o" "$dir/panel.o" win/*.c \
+  -DBLOOD_NETWORK_FIXTURE tests/desktop.c "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mconsole -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o out/desktop-test.exe
