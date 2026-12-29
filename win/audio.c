@@ -1,5 +1,6 @@
 #include "platform.h"
 #include <mmsystem.h>
+#include "segments.h"
 
 // 16 x 50 ms queued in the device. Only the UI thread prepares and recycles them.
 static HWAVEIN mic;
@@ -10,6 +11,14 @@ static ULONGLONG last_frame;
 static HWND target_window, target_focus;
 static DWORD recorded;
 static int level;
+static BOOL paused;
+BOOL is_paused(void) { return paused; }
+void pause_capture(void) { if (mic) { paused=!paused; level=0; } }
+void ow_stop_input(void) {
+    stop_capture();
+    cancel_preview();
+    paused=FALSE;
+}
 DWORD audio_ms(void) { return recorded / 32; }
 int audio_level(void) { return level; }
 
@@ -91,8 +100,8 @@ void microphone_failure(WCHAR *out,size_t cap) {
 }
 
 static int start_device(const WCHAR *name) {
-    if (mic || final_busy()) { capture_error=MMSYSERR_ALLOCATED; return 0; }
-    recorded=0; level=0;
+    if (mic) { capture_error=MMSYSERR_ALLOCATED; return 0; }
+    recorded=0; level=0; paused=FALSE;
     UINT device=WAVE_MAPPER;
     if (*name) {
         for (UINT i=0;i<waveInGetNumDevs();i++) {
@@ -153,6 +162,10 @@ int ow_capture(int stop, uint8_t *out, size_t cap) {
     }
     if (bytes) {
         last_frame = GetTickCount64();
+        if (paused) {
+            SecureZeroMemory(out,bytes);
+            bytes=0;
+        }
         recorded += (DWORD)bytes;
         int peak=0;
         for (size_t i=0; i+1<bytes; i+=2) {
@@ -171,7 +184,99 @@ void ow_abort(void) {
     cancel_requests();
 }
 
+typedef struct Clip {
+    struct Clip *next;
+    HWND window,focus;
+    size_t size;
+    BYTE pcm[];
+} Clip;
+static Clip *waiting, *tail, *active, *failed;
+static int failures;
+int failed_count(void) { return failures; }
+BOOL has_pending(void) { return waiting && !active; }
+DWORD result_duration(void) { return active?(DWORD)(active->size/32):audio_ms(); }
+
+BOOL has_signal(const uint8_t *pcm,size_t bytes) {
+    unsigned voiced=0;
+    for (size_t i=0;i+1<bytes;i+=2) {
+        int value=(int16_t)(pcm[i]|(pcm[i+1]<<8));
+        if (abs(value)>48 && ++voiced>=8) return TRUE;
+    }
+    return FALSE;
+}
+static void push(Clip *item) {
+    item->next=NULL;
+    if (tail) tail->next=item;
+    else waiting=item;
+    tail=item;
+}
+static void erase(Clip *item) {
+    if (item) { SecureZeroMemory(item,sizeof *item+item->size); free(item); }
+}
+int ow_enqueue(const uint8_t *pcm,size_t len) {
+    if (!len || len>64u*PCM_SECOND) return -1;
+    size_t n=len>=BLOCK_BYTES && mic?split_point(pcm):len;
+    if (!has_signal(pcm,n)) return mic?(int)n:0;
+    Clip *item=malloc(sizeof *item+n);
+    if (!item) return -1;
+    item->window=target_window;
+    item->focus=target_focus;
+    item->size=n;
+    memcpy(item->pcm,pcm,n);
+    push(item);
+    return (int)n;
+}
+int ow_dequeue(uint8_t *out,size_t cap) {
+    if (!has_pending() || waiting->size>cap) return 0;
+    active=waiting;
+    waiting=waiting->next;
+    if (!waiting) tail=NULL;
+    active->next=NULL;
+    memcpy(out,active->pcm,active->size);
+    return (int)active->size;
+}
+void ow_settle(int action) {
+    if (!active) return;
+    if (!action) {
+        active->next=failed;
+        failed=active;
+        failures++;
+        trace_stage("retry.pending",failures);
+    } else erase(active);
+    active=NULL;
+}
+BOOL retry_failed(void) {
+    if (!failed) return FALSE;
+    Clip *item=failed;
+    failed=item->next;
+    failures--;
+    // A user retry can occur much later, after changing applications.
+    item->window=item->focus=NULL;
+    push(item);
+    return TRUE;
+}
+void discard_failed(void) {
+    while (failed) {
+        Clip *item=failed;
+        failed=item->next;
+        erase(item);
+    }
+    failures=0;
+}
+void shutdown_queue(void) {
+    discard_failed();
+    erase(active);
+    active=NULL;
+    while (waiting) {
+        Clip *item=waiting;
+        waiting=item->next;
+        erase(item);
+    }
+    tail=NULL;
+}
 BOOL same_target(void) {
+    if (active) return active->window && active->focus && GetForegroundWindow()==active->window &&
+        focused(active->window)==active->focus;
     return target_window && target_focus && GetForegroundWindow() == target_window &&
            focused(target_window) == target_focus;
 }

@@ -15,6 +15,24 @@ static NOTIFYICONDATA icon;
 static HFONT font;
 static WCHAR caption[512];
 static int phase, tone;
+static BOOL behind;
+BOOL is_background_result(void) { return behind; }
+WCHAR *raw_text;
+void release_raw(void) {
+    if (raw_text) { SecureZeroMemory(raw_text,wcslen(raw_text)*sizeof(WCHAR)); free(raw_text); raw_text=NULL; }
+}
+void ow_original(const char *text,size_t len) {
+    int count;
+    release_raw();
+    raw_text=wide(text,len,&count);
+}
+static DWORD last_asr,last_llm;
+void record_latency(int slot,BOOL llm,DWORD elapsed) {
+    if (!slot) return;
+    if (llm) last_llm=elapsed;
+    else { last_asr=elapsed; last_llm=0; }
+}
+
 static UINT taskbar_restart;
 static BOOL modal;
 static HICON app_icon, standby, live;
@@ -95,8 +113,15 @@ static void menu(void) {
     if (!m) return;
     AppendMenu(m, MF_STRING, OPEN_HOME, L"Расшифровки");
     show_memory(m);
+    if (phase==1) AppendMenu(m,MF_STRING,PAUSE_INPUT,is_paused()?L"Продолжить запись":L"Пауза");
     if (phase) AppendMenu(m, MF_STRING, 3, file_active() ? L"Прервать расшифровку" : L"Отменить диктовку");
     else {
+        if (failed_count()) {
+            WCHAR info[120];
+            swprintf(info,COUNT(info),L"Повторить отправку   ·   в памяти %d",failed_count());
+            AppendMenu(m,MF_STRING,RETRY_AUDIO,info);
+            AppendMenu(m,MF_STRING,DISCARD_AUDIO,L"Удалить неотправленный звук…");
+        }
         AppendMenu(m, MF_STRING, 9, L"Расшифровать файл…");
         AppendMenu(m, MF_STRING, 4, L"Скопировать последний текст");
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
@@ -175,7 +200,7 @@ static void paint_overlay(HWND h) {
     WCHAR top[360];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
-        swprintf(top,COUNT(top),L"%02lu:%02lu     %ls",t/60,t%60,no_signal?L"Нет сигнала · проверьте микрофон":caption);
+        swprintf(top,COUNT(top),L"%02lu:%02lu     %ls",t/60,t%60,is_paused()?L"На паузе":no_signal?L"Нет сигнала · проверьте микрофон":caption);
     } else swprintf(top,COUNT(top),L"%.320ls",caption);
     for (int i=0;i<11;i++) {
         int amp=tone==1 ? min(13,2+levels[i+4]/8) : tone==2 ? 10-abs((ticks%15)-i) : 3;
@@ -301,6 +326,7 @@ WCHAR *wide(const char *text, size_t len, int *n) {
 
 void ow_status(int mode,const char *text,size_t len) {
     if (file_active()) { file_status(text,len); return; }
+    if (behind) return;
     int n=0;
     WCHAR *msg=wide(text,len,&n);
     if (!msg) return;
@@ -486,6 +512,11 @@ int ow_open(void) {
 }
 
 int ow_next(int next_phase) {
+    behind=FALSE;
+    if (!file_active() && has_pending() && !final_busy()) {
+        behind=next_phase==1;
+        return 14;
+    }
     if (phase != next_phase) {
         if (!phase) {
             if (!file_active()) RegisterHotKey(window, 2, MOD_NOREPEAT, VK_ESCAPE);
@@ -515,7 +546,7 @@ int ow_next(int next_phase) {
                     if (settings_dialog) SetDlgItemText(settings_dialog,410,L"Сохраните настройки или закройте окно перед диктовкой.");
                     continue;
                 }
-                if (!phase && final_busy()) {
+                if (!phase && final_busy() && file_active()) {
                     const char wait[] = "Завершается предыдущий запрос. Повторите через несколько секунд";
                     ow_status(3, wait, sizeof wait - 1);
                     continue;
@@ -526,7 +557,23 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
-                if (msg.wParam == 8) return 0;
+                if (msg.wParam == 8) {
+                    if ((failed_count() || phase || has_pending()) &&
+                        MessageBox(NULL,L"При выходе текущая задача и неотправленный звук будут потеряны. Выйти?",TITLE,MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) continue;
+                    return 0;
+                }
+                if (msg.wParam==PAUSE_INPUT) {
+                    if (phase==1) pause_capture();
+                    continue;
+                }
+                if (msg.wParam==RETRY_AUDIO && !phase && !settings_dialog && !final_busy() && retry_failed()) return 14;
+                if (msg.wParam==DISCARD_AUDIO) {
+                    if (!phase && MessageBox(NULL,L"Удалить все неотправленные записи из памяти?",TITLE,MB_YESNO|MB_DEFBUTTON2)==IDYES) {
+                        discard_failed();
+                        home_update();
+                    }
+                    continue;
+                }
                 if (msg.wParam == OPEN_HOME) {
                     if (settings_dialog) ow_settings(); else show_home();
                     continue;
@@ -542,7 +589,7 @@ int ow_next(int next_phase) {
                 return (int)msg.wParam;
             }
             if (msg.message == WM_TIMER && msg.wParam == POLL) {
-                if (response_ready(1)) return 7;
+                if (response_ready(1)) { behind=phase==1; return 7; }
                 if (response_ready(0)) return 6;
                 if (phase == 3 && file_ready()) return 10;
                 if (phase == 1) return 2;
@@ -587,8 +634,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
     int result=copy_text(value,n);
     if (!copy) {
         DWORD sequence=GetClipboardSequenceNumber();
-        keep_tail(value);
-        recorded_text=TRUE;
+        if (!behind) { keep_tail(value); recorded_text=TRUE; }
         if (result && (config.options&INSERT_TEXT) && same_target()) {
             // Wait briefly for the stop shortcut to be released. Never paste over
             // an unrelated clipboard item or into a newly focused window.
@@ -605,13 +651,17 @@ int ow_deliver(const char *text,size_t len,int copy) {
             }
         }
         trace_stage("delivery",(DWORD)result);
-        history_notice(history_add(value,max(1u,(audio_ms()+500)/1000),FALSE));
+        trace_stage("asr.ms",last_asr);
+        trace_stage("llm.ms",last_llm);
+        history_notice(history_add(value,max(1u,(result_duration()+500)/1000),FALSE));
     }
     free(value);
     return result;
 }
 
 void ow_close(void) {
+    shutdown_queue();
+    release_raw();
     ow_abort();
     if (settings_dialog) DestroyWindow(settings_dialog);
     Shell_NotifyIcon(NIM_DELETE, &icon);

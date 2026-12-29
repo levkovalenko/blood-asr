@@ -23,3 +23,8 @@ void ow_abort(void);
 int ow_submit(int slot, const char *boundary, size_t len, const uint8_t *data, size_t size);
 int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size);
 int ow_deliver(const char *text, size_t len, int copy);
+int ow_enqueue(const uint8_t *pcm,size_t n);
+int ow_dequeue(uint8_t *pcm,size_t cap);
+void ow_settle(int action);
+void ow_stop_input(void);
+void ow_original(const char *text,size_t n);

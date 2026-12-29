@@ -95,3 +95,28 @@ void microphone_failure(WCHAR *out,size_t cap);
 void home_level(void);
 void trace_stage(const char *event,DWORD value);
 BOOL capture_registered(WPARAM id);
+
+#define RETRY_AUDIO 16
+#define DISCARD_AUDIO 17
+#define PASTE_LAST 18
+#define PAUSE_INPUT 19
+#define SHOW_TOOLS 20
+#define EDIT_SELECTION 21
+#define SHOW_STATS 22
+#define HOLD_START 23
+#define HOLD_STOP 24
+#define PREVIEW_CANCEL 25
+BOOL has_pending(void);
+int failed_count(void);
+BOOL retry_failed(void);
+void discard_failed(void);
+void shutdown_queue(void);
+void cancel_preview(void);
+BOOL is_background_result(void);
+BOOL is_paused(void);
+void pause_capture(void);
+DWORD result_duration(void);
+void record_latency(int slot,BOOL llm,DWORD elapsed);
+extern WCHAR *raw_text;
+void release_raw(void);
+BOOL has_signal(const uint8_t *p,size_t n);

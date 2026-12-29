@@ -30,7 +30,27 @@ void ow_close(void) {
     printf("PASS: %d POSTs + model lookup, preview, raw/edited dictation, fallback, 7 file chunks, retry, silence, cancellation\n",sent);
 }
 
+static unsigned char queue[70000];
+static size_t queued;
+static int failed;
+int ow_enqueue(const uint8_t *pcm,size_t len) {
+    assert(!queued && len<=sizeof queue);
+    memcpy(queue,pcm,len);
+    queued=len;
+    return (int)len;
+}
+int ow_dequeue(uint8_t *out,size_t cap) {
+    assert(queued && queued<=cap);
+    memcpy(out,queue,queued);
+    int n=(int)queued;
+    queued=0;
+    return n;
+}
+void ow_settle(int action) { if (!action) failed++; }
+void ow_original(const char *text,size_t n) { assert(text && n); }
+void ow_stop_input(void) { ++canceled; }
 int ow_next(int phase) {
+    if (queued) { assert(!phase); return 14; }
     // Model lookup. Mic with preview, user cancellation, failed ASR, corrected
     // ASR, copy raw, fallback. Then a long recording and a canceled file.
     static const int events[] = {12, 1,2,6,1,7, 1,3, 1,1,7, 1,1,7,7,11, 1,1,7,7, 9};
@@ -40,6 +60,7 @@ int ow_next(int phase) {
         enabled = pos >= 11;
         return events[pos++];
     }
+    assert(failed==1);
     assert(pos++ < 65);
     if (!phase) return file_done == 1 ? 9 : 0;
     if (file_no == 2) return 3;

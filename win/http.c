@@ -14,7 +14,7 @@ typedef struct {
     uint8_t response[262144];
     DWORD used;
     int status;
-    DWORD error;
+    DWORD error,elapsed;
     BOOL llm;
 } Job;
 static Job *jobs[3];
@@ -31,9 +31,9 @@ static unsigned __stdcall perform(void *opaque) {
     DWORD disable = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     DWORD status = 0, bytes = sizeof status;
     int timeout = j->preview ? 10000 : 60000;
-    ULONGLONG until = GetTickCount64() + timeout;
+    ULONGLONG start=GetTickCount64(),until = start + timeout;
     if (!parse_url(&j->settings, &ep) || canceled(j)) goto end;
-    session = WinHttpOpen(L"BloodASR/0.3.1", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    session = WinHttpOpen(L"BloodASR/0.4.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                           NULL, NULL, 0);
     if (!session || !WinHttpSetTimeouts(session, 5000, 5000, timeout, timeout)) goto end;
     host = WinHttpConnect(session, ep.host, ep.port, 0);
@@ -56,6 +56,7 @@ static unsigned __stdcall perform(void *opaque) {
     }
 end:
     if (!j->status) j->error=GetLastError();
+    j->elapsed=(DWORD)(GetTickCount64()-start);
     if (req) WinHttpCloseHandle(req);
     if (host) WinHttpCloseHandle(host);
     if (session) WinHttpCloseHandle(session);
@@ -85,6 +86,11 @@ BOOL response_ready(int slot) {
 BOOL final_busy(void) {
     response_ready(1);
     return jobs[1] != NULL;
+}
+
+void cancel_preview(void) {
+    if (jobs[0]) InterlockedExchange(&jobs[0]->canceled,1);
+    response_ready(0);
 }
 
 void cancel_requests(void) {
@@ -132,6 +138,7 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     if (!response_ready(slot)) return 0;
     Job *j = jobs[slot];
     int code = j->status;
+    if (!j->catalog) record_latency(slot,j->llm,j->elapsed);
     if (!j->catalog && !file_active()) {
         trace_stage(j->llm?"llm.http":j->preview?"preview.http":"asr.http",(DWORD)code);
         if (!code) trace_stage("winhttp.error",j->error);
