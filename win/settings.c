@@ -247,10 +247,12 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
 BOOL edit_settings(void) {
     if (!settings_dialog) settings_dialog = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(101), NULL, procedure);
     if (!settings_dialog) {
-        MessageBox(NULL, L"Не удалось открыть настройки.", TITLE, MB_ICONERROR);
+        startup_error(L"Не удалось открыть настройки.", "create-settings", GetLastError());
         return FALSE;
     }
-    ShowWindow(settings_dialog, SW_RESTORE);
+    ShowWindow(settings_dialog, IsIconic(settings_dialog) ? SW_RESTORE : SW_SHOW);
+    if (!IsWindowVisible(settings_dialog))
+        SetWindowPos(settings_dialog, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetForegroundWindow(settings_dialog);
     return TRUE;
 }

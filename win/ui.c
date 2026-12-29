@@ -3,11 +3,13 @@
 #include <shellapi.h>
 #include <commctrl.h>
 #include <psapi.h>
+#include <stdio.h>
 
 #define TRAY_EVENT (WM_APP + 20)
 #define ACTION (WM_APP + 21)
 #define HIDE 41
 #define POLL 42
+#define WINDOW_CLASS L"OWLiteWindow"
 static HWND window;
 static HANDLE singleton;
 static NOTIFYICONDATA icon;
@@ -17,6 +19,43 @@ static int phase, tone;
 static UINT taskbar_restart;
 static BOOL modal;
 static HICON app_icon, standby, live;
+
+// One diagnostic line, replaced on each startup step. No paths, settings, or user content.
+static void startup_status(const char *stage, DWORD code) {
+    WCHAR folder[MAX_PATH], path[MAX_PATH];
+    DWORD len = GetEnvironmentVariable(L"LOCALAPPDATA", folder, COUNT(folder));
+    if (!len || len + COUNT(L"\\BloodASR\\startup.log") > COUNT(path)) return;
+    wcscat(folder, L"\\BloodASR");
+    if (!CreateDirectory(folder, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return;
+    swprintf(path, COUNT(path), L"%ls\\startup.log", folder);
+    HANDLE f = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                          FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    char line[160];
+    int n = snprintf(line, sizeof line, "%04u-%02u-%02u %02u:%02u:%02u  %s  win32=%lu\r\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, stage, code);
+    DWORD written;
+    if (n > 0 && n < (int)sizeof line) WriteFile(f, line, (DWORD)n, &written, NULL);
+    CloseHandle(f);
+}
+
+void startup_error(const WCHAR *message, const char *stage, DWORD code) {
+    startup_status(stage, code);
+    WCHAR text[500];
+    swprintf(text, COUNT(text), L"%ls\n\nКод Windows: %lu", message, code);
+    MessageBox(NULL, text, TITLE, MB_ICONERROR | MB_SETFOREGROUND);
+}
+
+static BOOL background_start(void) {
+    int argc = 0;
+    WCHAR **args = CommandLineToArgvW(GetCommandLine(), &argc);
+    if (!args) return FALSE;
+    BOOL background = argc == 2 && !wcscmp(args[1], L"--background");
+    LocalFree(args);
+    return background;
+}
 
 void set_dialog_icons(HWND dialog) {
     SendMessage(dialog, WM_SETICON, ICON_BIG, (LPARAM)app_icon);
@@ -200,12 +239,33 @@ int ow_settings(void) {
 void cancel_from_window(void) { PostMessage(window, ACTION, 3, 0); }
 
 int ow_open(void) {
+    BOOL background = background_start();
     // Share the single-instance lock with OpenWhispr Lite during upgrades.
+    SetLastError(ERROR_SUCCESS);
     singleton = CreateMutex(NULL, FALSE, L"Local\\OpenWhisprLite-v1");
-    if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBox(NULL, L"Клиент уже запущен или недоступен. Проверьте трей.", TITLE, MB_ICONINFORMATION);
+    if (!singleton) {
+        startup_error(L"Не удалось проверить запуск приложения.", "mutex", GetLastError());
         return 0;
     }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(singleton);
+        if (background) return 0;
+        HWND existing = NULL;
+        for (int i = 0; i < 20 && !existing; ++i) {
+            existing = FindWindow(WINDOW_CLASS, TITLE);
+            if (!existing) Sleep(50);
+        }
+        if (existing) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(existing, &pid);
+            if (pid) AllowSetForegroundWindow(pid);
+            if (PostMessage(existing, ACTION, 5, 0)) return 0;
+        }
+        MessageBox(NULL, L"Уже запущена другая версия. Завершите её через меню в трее и повторите запуск.",
+                   TITLE, MB_ICONINFORMATION | MB_SETFOREGROUND);
+        return 0;
+    }
+    startup_status("initializing", 0);
     INITCOMMONCONTROLSEX init = {sizeof init, ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS};
     InitCommonControlsEx(&init);
     WNDCLASS wc = {0};
@@ -214,18 +274,25 @@ int ow_open(void) {
     if (!app_icon) app_icon = LoadIcon(NULL, IDI_APPLICATION);
     wc.hIcon = app_icon;
     wc.lpfnWndProc = wndproc;
-    wc.lpszClassName = L"OWLiteWindow";
+    wc.lpszClassName = WINDOW_CLASS;
     taskbar_restart = RegisterWindowMessage(L"TaskbarCreated");
-    if (!RegisterClass(&wc)) return 0;
+    if (!RegisterClass(&wc)) {
+        startup_error(L"Не удалось зарегистрировать класс окна.", "register-window", GetLastError());
+        return 0;
+    }
     window = CreateWindowEx(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
         wc.lpszClassName, TITLE, WS_POPUP, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
-    if (!window) return 0;
+    if (!window) {
+        startup_error(L"Не удалось создать окно приложения.", "create-window", GetLastError());
+        return 0;
+    }
     if (!RegisterHotKey(window, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE)) {
-        MessageBox(NULL, L"Ctrl + Alt + Space уже используется. Освободите сочетание и повторите запуск.",
-                   TITLE, MB_ICONWARNING);
+        startup_error(L"Не удалось занять Ctrl + Alt + Space. Освободите сочетание и повторите запуск.",
+                      "hotkey", GetLastError());
         return 0;
     }
     font = CreateFont(-19,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    startup_status("loading-settings", 0);
     BOOL configured = load_settings();
     icon.cbSize = sizeof icon;
     icon.hWnd = window;
@@ -238,14 +305,18 @@ int ow_open(void) {
     live = recording_icon();
     icon.hIcon = standby;
     wcscpy(icon.szTip, TITLE L"   ·   Ctrl + Alt + Space");
+    startup_status("adding-tray-icon", 0);
     if (!Shell_NotifyIcon(NIM_ADD, &icon)) {
-        MessageBox(NULL, L"Не удалось добавить значок в трей.", TITLE, MB_ICONERROR);
+        startup_error(L"Не удалось добавить значок в трей.", "tray-error", GetLastError());
         return 0;
     }
-    const char ready[] = "Диктовка готова   ·   Ctrl + Alt + Space";
-    if (!configured) ow_settings();
-    else if (!wcsstr(GetCommandLine(), L"--background") && !(config.options & QUIET_MODE))
-        ow_status(4, ready, sizeof ready - 1);
+    if (!background || !configured) {
+        startup_status("opening-settings", 0);
+        if (!ow_settings()) return 0;
+        startup_status("settings-visible", 0);
+    } else {
+        startup_status("background", 0);
+    }
     return 1;
 }
 

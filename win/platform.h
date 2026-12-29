@@ -28,6 +28,7 @@ typedef struct {
 extern Settings config, editor;
 extern HWND settings_dialog;
 void set_dialog_icons(HWND dialog);
+void startup_error(const WCHAR *message, const char *stage, DWORD code);
 BOOL load_models(const Settings *settings);
 void cancel_models(void);
 BOOL file_ready(void);

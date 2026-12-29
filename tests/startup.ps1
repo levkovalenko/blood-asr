@@ -22,10 +22,7 @@ public static class StartupUI {
 }
 '@
 Write-Host "Shell taskbar: $([StartupUI]::FindWindow('Shell_TrayWnd',$null))"
-Get-Command iscc.exe,makensis.exe -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Installer tool $($_.Source)" }
-Get-ChildItem 'C:\Program Files (x86)' -Directory -Filter 'Inno Setup*' | ForEach-Object { Write-Host "Installer tool $($_.FullName)" }
-$proc = Start-Process -FilePath $exe -PassThru
-try {
+function Wait-SettingsWindow($proc) {
     for ($i=0; $i -lt 100; $i++) {
         Start-Sleep -Milliseconds 100
         $proc.Refresh()
@@ -35,11 +32,33 @@ try {
         Write-Host "Window title: $($proc.MainWindowTitle) $([StartupUI]::Message($window))"
         if ([StartupUI]::GetDlgItem($window,201) -and [StartupUI]::GetDlgItem($window,301)) {
             Write-Host 'PASS: visible ASR and LLM settings'
-            return
+            return $window
         }
         throw "Unexpected startup dialog"
     }
     throw "Startup timed out without a visible window"
+}
+$proc = Start-Process -FilePath $exe -PassThru
+try {
+    $window = Wait-SettingsWindow $proc
+    $log = Join-Path $env:LOCALAPPDATA 'BloodASR\startup.log'
+    if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch 'settings-visible  win32=0$') {
+        throw 'Missing startup result'
+    }
+    if (![StartupUI]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Close failed' }
+    for ($i=0; $i -lt 50 -and [StartupUI]::IsWindowVisible($window); $i++) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($proc.HasExited -or [StartupUI]::IsWindowVisible($window)) { throw 'Close to tray failed' }
+    $again = Start-Process -FilePath $exe -PassThru
+    try {
+        if (!$again.WaitForExit(5000) -or $again.ExitCode) { throw 'Second launch failed' }
+        Wait-SettingsWindow $proc | Out-Null
+        Write-Host 'PASS: second launch reopened the original window from the tray'
+    } finally {
+        if (!$again.HasExited) { $again.Kill() }
+        $again.Dispose()
+    }
 } finally {
     if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit(3000) | Out-Null }
     $proc.Dispose()

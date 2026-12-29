@@ -120,6 +120,12 @@ jobs:
           Set-Content out/version.txt $env:VERSION -Encoding ascii
           python scripts/package.py $env:MODE
           if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - name: Build installer and test wizard, install, startup and uninstall
+        if: env.MODE == 'unsigned'
+        shell: pwsh
+        run: |
+          ./scripts/installer.ps1 -Version $env:VERSION
+          ./tests/installer.ps1 -Version $env:VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-x64-${{ env.MODE }}
@@ -146,7 +152,9 @@ jobs:
           MODE: ${{ needs.build.outputs.mode }}
         run: |
           cd dist
-          sha256sum --check *.zip.sha256
+          sha256sum --check *.sha256
+          shopt -s nullglob
+          assets=(./*.zip ./*.zip.sha256 ./*Setup*.exe ./*Setup*.exe.sha256)
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
           {
             echo "Windows x64 tray client for dictation, optional text correction and long recordings using your own endpoints."
@@ -155,6 +163,6 @@ jobs:
             echo
             echo "[Setup instructions in Russian]($url/README.ru.md)"
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" ./*.zip ./*.zip.sha256 \
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
             --title "BloodASR $GITHUB_REF_NAME ($MODE)" --notes-file notes.md

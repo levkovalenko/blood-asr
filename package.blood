@@ -1,6 +1,6 @@
 Package {
     name: "dictate"
-    version: "0.2.2"
+    version: "0.2.3"
     entry: "dictate.main"
     windows: Windows { product: "BloodASR", description: "Remote dictation" }
     ffi: Ffi {

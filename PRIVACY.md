@@ -19,7 +19,8 @@ Each service receives the selected model name, a bearer token if configured, and
 - The client buffers microphone audio in memory. It keeps the latest successful dictation and raw transcript available until replacement or exit. Text you insert or copy may persist in the receiving application or in clipboard history and sync.
 - File transcription saves unencrypted UTF-8 text at your chosen destination. Correction also creates a sibling `.asr.txt` file. Canceling leaves completed output on disk.
 - Optional startup adds `OpenWhisprLite` to the current user’s Windows Run registry key. It does not start recording.
+- The client overwrites `%LOCALAPPDATA%\BloodASR\startup.log` with the local timestamp, startup stage and Windows status code. No user content or settings are recorded.
 
 ## Removal
 
-Disable startup, save settings and exit from the tray. Delete both credentials in Windows Credential Manager and remove the app folder. Delete any output files and clipboard history you no longer want. Ask the relevant server operator about copies stored remotely. Avoid posting private recordings, transcripts, server addresses or credentials in public issues.
+Disable startup, save settings and exit from the tray. Delete both credentials in Windows Credential Manager and delete the startup log. Uninstall BloodASR in Windows Settings or remove the portable folder. Delete any output files and clipboard history you no longer want. Ask the relevant server operator about copies stored remotely. Avoid posting private recordings, transcripts, server addresses or credentials in public issues.
