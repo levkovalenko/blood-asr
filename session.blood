@@ -27,9 +27,6 @@ fn Session.add(mut s: Session, part: [u8]) -> bool {
     s.pcm.len() == MAX_BYTES
 }
 
-fn Session.preview_start(mut s: Session) -> Option<u64> {
-    s.preview_window(false)
-}
 
 fn Session.preview_window(mut s: Session, pause: bool) -> Option<u64> {
     let size = s.pcm.len()

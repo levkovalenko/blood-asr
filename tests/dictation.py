@@ -47,12 +47,17 @@ def wait(label,fn,timeout=8):
         if client.poll() is not None: raise RuntimeError(f"Exited {client.returncode:#x} at {label}")
         time.sleep(.05)
     print("Foreground:",ascii(txt(foreground())),"Recorder:",ascii(txt(ctrl(home,610))),flush=True)
+    print("Details:",ascii(txt(ctrl(foreground(),410))),ascii(txt(ctrl(foreground(),503))),flush=True)
     raise RuntimeError("timeout at "+label)
 def chord(*keys):
     for k in keys:
         key(k,0,0,0)
     for k in reversed(keys):
         key(k,0,2,0)
+
+def dialog(title):
+    h=find("#32770",title)
+    return h if h and visible(h) else None
 
 def shortcut(): chord(17,18,32)
 
@@ -151,8 +156,9 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         home=wait("dashboard",lambda:find("BloodASRHome",None))
         panel=find("OWLiteWindow","BloodASR")
         post(ctrl(home,612),245,0,0)
-        dlg=wait("Settings button",lambda:find("#32770","BloodASR    /    Настройки"))
-        post(ctrl(dlg,421),245,0,0)
+        dlg=wait("Settings button",lambda:dialog("BloodASR    /    Настройки"))
+        assert post(ctrl(dlg,421),245,0,0)
+        wait("microphone capture started",lambda:txt(ctrl(dlg,421))=="Остановить")
         wait("microphone level",lambda:send(ctrl(dlg,422),0x408,0,0)>0)
         post(ctrl(dlg,421),245,0,0)
         wait("local mic test",lambda:"Сигнал есть" in txt(ctrl(dlg,410)))
@@ -234,7 +240,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         def set_key(keys,label,action=0):
             focus(home)
             click(616)
-            picker=wait("open shortcut picker",lambda:find("#32770","Клавиши диктовки"))
+            picker=wait("open shortcut picker",lambda:dialog("Клавиши диктовки"))
             focus(picker)
             if action:
                 send(ctrl(picker,412),0x14e,action,0)
@@ -339,7 +345,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                     assert txt(field)==expected,(i,ascii(txt(field)[-50:]),ascii(txt(ctrl(home,610))),len(scenario))
                 print("PASS: 100 consecutive PTT recordings through HTTP to the editor",process_stats(client),flush=True)
                 post(panel,0x8000+21,5,0)
-                dlg=wait("open LLM settings",lambda:find("#32770","BloodASR    /    Настройки"))
+                dlg=wait("open LLM settings",lambda:dialog("BloodASR    /    Настройки"))
                 send(ctrl(dlg,306),241,1,0)
                 post(ctrl(dlg,1),245,0,0)
                 wait("enable LLM",lambda:not visible(dlg))
@@ -354,14 +360,14 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 chord(117)
                 wait("voice edit replaces selection",lambda:txt(field)=="INITIAL SELECTION")
                 post(panel,0x8000+21,5,0)
-                dlg=wait("file settings",lambda:find("#32770","BloodASR    /    Настройки"))
+                dlg=wait("file settings",lambda:dialog("BloodASR    /    Настройки"))
                 send(ctrl(dlg,306),241,0,0)
                 post(ctrl(dlg,1),245,0,0)
                 wait("disable corrections",lambda:not visible(dlg))
                 post(panel,0x8000+21,13,0)
                 wait("restore dashboard",lambda:visible(home))
                 click(617)
-                prefs=wait("file options",lambda:find("#32770","Словарь и стиль"))
+                prefs=wait("file options",lambda:dialog("Словарь и стиль"))
                 send(ctrl(prefs,805),0x14e,2,0)
                 send(ctrl(prefs,806),0x14e,2,0)
                 post(ctrl(prefs,1),245,0,0)
@@ -374,7 +380,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                     file.writeframes(pcm)
                 file_run=True
                 click(611)
-                progress=wait("open WAV",lambda:find("#32770","BloodASR    /    Расшифровка файла"))
+                progress=wait("open WAV",lambda:dialog("BloodASR    /    Расшифровка файла"))
                 wait("complete file",lambda:txt(ctrl(progress,2))=="Закрыть",20)
                 output=Path("test.srt").read_text(encoding="utf-8")
                 assert len(file_parts)>=3 and b"".join(file_parts)==pcm,(len(file_parts),ascii(txt(ctrl(progress,503))))
@@ -403,6 +409,8 @@ if not whisper:
                 wait("real EXE starts in tray",lambda:"background" in (profile/"startup.log").read_text())
                 panel=find("OWLiteWindow","BloodASR")
                 assert panel and not visible(panel) and not find("BloodASRHome",None)
+                time.sleep(.5)
+                print("Memory shipping EXE background before audio, working set and peak MiB",process_stats(client),flush=True)
                 shortcut()
                 wait("missing microphone shows error over other windows",
                      lambda:visible(panel) and "mic.winmm=2" in (profile/"dictation.log").read_text())

@@ -41,6 +41,9 @@ function Wait-HomeWindow($proc) {
 $proc = Start-Process -FilePath $exe -PassThru
 try {
     $window = Wait-HomeWindow $proc
+    Start-Sleep -Milliseconds 500
+    $proc.Refresh()
+    Write-Host ("Memory shipping dashboard MiB {0:F2}" -f ($proc.WorkingSet64 / 1MB))
     $log = Join-Path $env:LOCALAPPDATA 'BloodASR\startup.log'
     if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch 'home-visible  win32=0$') {
         throw 'Missing startup result'

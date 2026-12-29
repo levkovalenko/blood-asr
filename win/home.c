@@ -491,7 +491,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         if (LOWORD(wp)!=FILTER && HIWORD(wp)!=BN_CLICKED) return 0;
         switch (LOWORD(wp)) {
         case PERSONAL: if (!activity && !settings_dialog) personalize(h); break;
-        case METRICS: show_metrics(h); break;
+        case METRICS: if (!activity) show_metrics(h); break;
         case SETTINGS: send_command(5); break;
         case HOTKEY_BUTTON: if (settings_dialog) choose_key(settings_dialog); else choose_key(h); break;
         case RECORD: send_command(activity==2?3:1); break;
@@ -596,7 +596,7 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
     if (previous!=activity) {
         action_label();
         EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
-        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL};
+        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL,METRICS};
         for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
     }
     invalidate_banner();

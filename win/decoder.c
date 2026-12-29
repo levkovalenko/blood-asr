@@ -153,10 +153,42 @@ static BOOL read_media(Decoder *d) {
     return ok;
 }
 
+// Exact 16 kHz mono PCM can bypass Media Foundation, including on Windows N.
+// Return -1 for other containers and header layouts before emitting any PCM.
+static int direct_wave(Decoder *d) {
+    HANDLE h=CreateFileW(d->path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+                         FILE_FLAG_SEQUENTIAL_SCAN,NULL);
+    if (h==INVALID_HANDLE_VALUE) return -1;
+    BYTE header[44],buffer[16384];
+    DWORD got,bytes;
+    LARGE_INTEGER size;
+    const BYTE pcm[]={16,0,0,0,1,0,1,0,128,62,0,0,0,125,0,0,2,0,16,0};
+    int result=-1;
+    if (GetFileSizeEx(h,&size) && ReadFile(h,header,sizeof header,&got,NULL) && got==sizeof header &&
+        !memcmp(header,"RIFF",4) && !memcmp(header+8,"WAVEfmt ",8) &&
+        !memcmp(header+16,pcm,sizeof pcm) && !memcmp(header+36,"data",4)) {
+        memcpy(&bytes,header+40,4);
+        result=0;
+        if (!(bytes%2) && bytes && size.QuadPart>=44LL+bytes && d->skip<bytes) {
+            d->total_ms=bytes/32;
+            while (bytes && !closing(d)) {
+                DWORD amount=min((DWORD)sizeof buffer,bytes);
+                if (!ReadFile(h,buffer,amount,&got,NULL) || got!=amount || !push(d,buffer,got)) break;
+                bytes-=got;
+            }
+            result=!bytes && (!d->used || produce(d,d->used));
+        }
+    }
+    CloseHandle(h);
+    return result;
+}
+
 static unsigned __stdcall worker(void *arg) {
     Decoder *d = arg;
     BOOL ok = FALSE;
-    if (SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) {
+    int direct=direct_wave(d);
+    if (direct>=0) ok=direct;
+    else if (SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED))) {
         ok = read_media(d);
         CoUninitialize();
     }

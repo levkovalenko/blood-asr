@@ -35,13 +35,13 @@ test "slow preview keeps newest eight seconds and full final recording" {
     let s = Session { phase: .Recording, preview: true }
     let one = std.bytes.Bytes.zeroed(BYTES_PER_SEC)
     assert !s.add(one)
-    assert s.preview_start() is .None
+    assert s.preview_window(false) is .None
     assert !s.add(one)
-    assert s.preview_start() == .Some(0)
+    assert s.preview_window(false) == .Some(0)
     for _i in 0..10 { assert !s.add(one) }
-    assert s.preview_start() is .None
+    assert s.preview_window(false) is .None
     s.preview_done(200, "раз")
-    assert s.preview_start() == .Some(4 * BYTES_PER_SEC)
+    assert s.preview_window(false) == .Some(4 * BYTES_PER_SEC)
     s.preview_done(200, "два")
     assert s.shown == "раз два"
     assert s.pcm.len() == 12 * BYTES_PER_SEC
@@ -61,7 +61,7 @@ test "preview disabled and recording cap enforced" {
     let s = Session { phase: .Recording }
     let one = std.bytes.Bytes.zeroed(PREVIEW_PERIOD)
     assert !s.add(one)
-    assert s.preview_start() is .None
+    assert s.preview_window(false) is .None
     s.pcm.resize(MAX_BYTES - 2, 0)
     assert s.add(b"012345")
     assert s.pcm.len() == MAX_BYTES
@@ -80,7 +80,7 @@ test "authentication failures suppress retries for the rest of the session" {
         s.preview_done(code, "must not appear")
         assert !s.preview && !s.pending && s.shown == ""
         assert !s.add(std.bytes.Bytes.zeroed(PREVIEW_PERIOD))
-        assert s.preview_start() is .None
+        assert s.preview_window(false) is .None
     }
 }
 
@@ -89,7 +89,7 @@ test "server failure on preview does not suppress the next segment" {
     s.preview_done(503, "not a transcript")
     assert s.preview && !s.pending && s.shown == ""
     assert !s.add(std.bytes.Bytes.zeroed(PREVIEW_PERIOD))
-    assert s.preview_start() == .Some(0)
+    assert s.preview_window(false) == .Some(0)
     s.preview_done(200, "получилось")
     assert s.shown == "получилось"
 }
@@ -135,6 +135,6 @@ test "overlapping drafts merge only complete words at a boundary" {
     assert append_preview("макет", "кет") == "макет кет"
     let s = Session { phase: .Recording, preview: true }
     s.pcm.resize(40000, 1)
-    assert s.preview_start() is .None
+    assert s.preview_window(false) is .None
     assert s.preview_window(true) == .Some(0)
 }
