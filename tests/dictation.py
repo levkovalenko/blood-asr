@@ -379,8 +379,14 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 send(ctrl(dlg,306),241,0,0)
                 post(ctrl(dlg,1),245,0,0)
                 wait("disable corrections",lambda:not visible(dlg))
+                # This popup editor may otherwise still cover the toolbar after restoring from the tray.
+                post(field,16,0,0)
+                wait("close external editor",lambda:not visible(field))
                 post(panel,0x8000+21,13,0)
                 wait("restore dashboard",lambda:visible(home))
+                focus(home)
+                wait("bring toolbar to front",lambda:foreground()==home)
+                assert api("IsWindowEnabled",w.BOOL,w.HWND)(ctrl(home,617))
                 click(617)
                 prefs=wait("file options",lambda:dialog("Словарь и стиль"))
                 send(ctrl(prefs,805),0x14e,2,0)
@@ -434,7 +440,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert "Part 1" not in rest and "Part 2" in rest and "00:00:30,000" in rest
                 print("PASS: interrupt, reopen after HTTP 503, resume exact PCM and SRT timeline",flush=True)
         finally:
-            target.terminate()
+            if target.poll() is None: target.terminate()
             target.wait()
     finally:
         client.terminate()
