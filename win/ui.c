@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "resource_ids.h"
 #include <shellapi.h>
 #include <commctrl.h>
 #include <psapi.h>
@@ -15,10 +16,15 @@ static WCHAR caption[512];
 static int phase, tone;
 static UINT taskbar_restart;
 static BOOL modal;
-static HICON standby, live;
+static HICON app_icon, standby, live;
 
-// Keep the red recording indicator visible even if the overlay is covered.
-static HICON mic_icon(COLORREF color) {
+void set_dialog_icons(HWND dialog) {
+    SendMessage(dialog, WM_SETICON, ICON_BIG, (LPARAM)app_icon);
+    SendMessage(dialog, WM_SETICON, ICON_SMALL, (LPARAM)standby);
+}
+
+// A white microphone replaces the mouth while recording, even in quiet mode.
+static HICON recording_icon(void) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
     HBITMAP image = CreateCompatibleBitmap(screen, 32, 32);
@@ -27,7 +33,7 @@ static HICON mic_icon(COLORREF color) {
     HGDIOBJ brush = SelectObject(dc, GetStockObject(DC_BRUSH));
     HGDIOBJ pen = SelectObject(dc, GetStockObject(NULL_PEN));
     PatBlt(dc, 0, 0, 32, 32, BLACKNESS);
-    SetDCBrushColor(dc, color);
+    SetDCBrushColor(dc, RGB(211,43,66));
     RoundRect(dc, 0, 0, 32, 32, 10, 10);
     SetDCBrushColor(dc, RGB(255,255,255));
     RoundRect(dc, 12, 5, 21, 20, 9, 9);
@@ -204,6 +210,9 @@ int ow_open(void) {
     InitCommonControlsEx(&init);
     WNDCLASS wc = {0};
     wc.hInstance = GetModuleHandle(NULL);
+    app_icon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(IDI_BLOODASR));
+    if (!app_icon) app_icon = LoadIcon(NULL, IDI_APPLICATION);
+    wc.hIcon = app_icon;
     wc.lpfnWndProc = wndproc;
     wc.lpszClassName = L"OWLiteWindow";
     taskbar_restart = RegisterWindowMessage(L"TaskbarCreated");
@@ -223,9 +232,10 @@ int ow_open(void) {
     icon.uID = 1;
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     icon.uCallbackMessage = TRAY_EVENT;
-    standby = mic_icon(RGB(14,123,110));
-    live = mic_icon(RGB(211,43,66));
-    if (!standby) standby = LoadIcon(NULL, IDI_APPLICATION);
+    standby = LoadImage(wc.hInstance, MAKEINTRESOURCE(IDI_BLOODASR), IMAGE_ICON,
+                        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    if (!standby) standby = app_icon;
+    live = recording_icon();
     icon.hIcon = standby;
     wcscpy(icon.szTip, TITLE L"   ·   Ctrl + Alt + Space");
     if (!Shell_NotifyIcon(NIM_ADD, &icon)) {
@@ -342,7 +352,7 @@ void ow_close(void) {
     if (settings_dialog) DestroyWindow(settings_dialog);
     Shell_NotifyIcon(NIM_DELETE, &icon);
     if (live) DestroyIcon(live);
-    if (standby && standby != LoadIcon(NULL, IDI_APPLICATION)) DestroyIcon(standby);
+    if (standby && standby != app_icon) DestroyIcon(standby);
     UnregisterHotKey(window, 2);
     UnregisterHotKey(window, 1);
     DestroyWindow(window);

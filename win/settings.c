@@ -217,6 +217,7 @@ void ow_models(int code, const char *names, size_t len) {
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg == WM_INITDIALOG) {
+        set_dialog_icons(dlg);
         populate(dlg, 200, &config);
         populate(dlg, 300, &editor);
         SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);

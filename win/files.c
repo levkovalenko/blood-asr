@@ -28,6 +28,7 @@ static void append_log(const WCHAR *line) {
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
     if (msg == WM_INITDIALOG) {
+        set_dialog_icons(dlg);
         SendDlgItemMessage(dlg, 502, PBM_SETRANGE32, 0, 1000);
         SendDlgItemMessage(dlg, 504, EM_SETLIMITTEXT, 70000, 0);
         return TRUE;

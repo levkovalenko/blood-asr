@@ -7,7 +7,7 @@ The Windows app has no analytics, update checks, advertising, project account or
 ## Requests you initiate
 
 - **Load models** sends a GET request to the selected server with its configured credentials. No audio is needed.
-- **Dictation** starts with the dictation hotkey. The microphone icon turns red during recording. If preview is active, the app sends short audio batches during recording. Stopping sends the complete recording for a final transcription. Quiet mode suppresses previews and their requests. Canceling cannot recall data already transmitted.
+- **Dictation** starts with the dictation hotkey. During recording, a white microphone on red replaces the mouth in the tray. If preview is active, the app sends short audio batches during recording. Stopping sends the complete recording for a final transcription. Quiet mode suppresses previews and their requests. Canceling cannot recall data already transmitted.
 - **File transcription** sends decoded audio in batches of up to a minute to the speech server. The first audio track is used. Video frames and the original file path are not sent as part of the audio request.
 - **Optional correction** sends the transcript and a correction instruction to the selected language model, once per dictation or file batch. This server receives text. It can be different from the speech server.
 

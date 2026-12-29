@@ -33,7 +33,11 @@ blood lint
 blood test --engine native
 bash tests/replay.sh
 mkdir -p "$work/bundle/licenses"
-cp out/BloodASR.exe README.md README.ru.md PRIVACY.md LICENSE "$work/bundle"
+cp out/BloodASR.exe PRIVACY.md LICENSE "$work/bundle"
+# The portable EXE already embeds the artwork. Omit the repository-only image.
+for guide in README.md README.ru.md; do
+    sed '/^<img src="assets\/BloodASR\.png"/d' "$guide" > "$work/bundle/$guide"
+done
 cp "$work/blood"/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} "$work/bundle/licenses/"
 cp "$work/blood/LICENSE" "$work/bundle/licenses/Blood-MIT.txt"
 cp "$work/mingw/LICENSE.TXT" "$work/bundle/licenses/LLVM-MinGW.txt"

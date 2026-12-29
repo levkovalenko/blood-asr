@@ -1,6 +1,8 @@
 #include <windows.h>
+#include "resource_ids.h"
 #include "version.h"
 
+IDI_BLOODASR ICON "assets/BloodASR.ico"
 1 RT_MANIFEST "win/app.manifest"
 
 1 VERSIONINFO

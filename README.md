@@ -1,3 +1,5 @@
+<img src="assets/BloodASR.png" width="100" alt="BloodASR">
+
 # BloodASR
 
 **Windows x64 · Russian interface · Preview 0.2.2**
@@ -21,7 +23,7 @@ Version 0.2.2 introduces the name **BloodASR** and the executable `BloodASR.exe`
 1. On Windows 10 or 11 x64, build from source or open a successful [Windows x64 run](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml?query=branch%3Amaster). Download the `windows-x64-unsigned` artifact and extract the ZIP inside. Check the SHA-256 digest before running `BloodASR.exe`. Preview 0.2.2 is **unsigned**. Respect Windows security warnings and your organization's application policy.
 2. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
-4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. A red microphone indicates recording. Use **Esc** when available or cancel from the tray. The microphone limit is five minutes.
+4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. During recording, the mouth in the tray changes to a white microphone on red. Use **Esc** when available or cancel from the tray. The microphone limit is five minutes.
 5. For longer audio, right-click the tray icon, choose **Расшифровать файл…** and select a new TXT path. The app cuts near pauses in batches of up to a minute and displays progress. If correction is enabled, it also saves the raw transcript to `.asr.txt`. A failed correction keeps the original text. Canceling preserves the completed part.
 
 Optional preview sends short audio batches during dictation, then the whole recording is sent again for the final transcript. Quiet mode suppresses the panel and preview requests. Login startup is opt-in. The tray menu shows current and peak process working set.
