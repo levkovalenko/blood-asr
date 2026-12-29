@@ -6,6 +6,8 @@
 Settings config, editor;
 HWND settings_dialog;
 static int loading;
+// Keep the v0.2.1 credential IDs and Run value across the rename. Saving
+// settings refreshes the existing startup path without adding a second entry.
 static WCHAR editor_id[] = L"OpenWhisprLite/editor-v1";
 static WCHAR vault_id[] = L"OpenWhisprLite/remote-v1";
 // Windows 10+ allows 5 * 512 bytes (the MinGW macro still uses the old 512 limit).

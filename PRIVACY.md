@@ -1,4 +1,6 @@
-# Privacy policy for OpenWhispr Lite
+# Privacy policy for BloodASR
+
+BloodASR was called OpenWhispr Lite through version 0.2.1. The Windows settings and startup identifiers below keep their original names for compatibility.
 
 The Windows app has no analytics, update checks, advertising, project account or default server. You choose the servers and control when to use them. A server may be on your PC, your private network or the internet. Its operator controls logging, processing and retention. Check the operator’s policy before sending anyone’s voice or confidential information.
 

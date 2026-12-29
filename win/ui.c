@@ -194,6 +194,7 @@ int ow_settings(void) {
 void cancel_from_window(void) { PostMessage(window, ACTION, 3, 0); }
 
 int ow_open(void) {
+    // Share the single-instance lock with OpenWhispr Lite during upgrades.
     singleton = CreateMutex(NULL, FALSE, L"Local\\OpenWhisprLite-v1");
     if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBox(NULL, L"Клиент уже запущен или недоступен. Проверьте трей.", TITLE, MB_ICONINFORMATION);

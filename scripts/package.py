@@ -15,7 +15,7 @@ version = (root / "out/version.txt").read_text().strip()
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
     raise SystemExit("Invalid version")
 files = (
-    "OpenWhisprLite.exe", "README.md", "README.ru.md", "PRIVACY.md", "LICENSE",
+    "BloodASR.exe", "README.md", "README.ru.md", "PRIVACY.md", "LICENSE",
     "licenses/Blood-MIT.txt", "licenses/LLVM-MinGW.txt",
     "licenses/THIRD-PARTY-NOTICES.md", "licenses/UNICODE-LICENSE.txt",
 )
@@ -29,12 +29,12 @@ if mode == "unsigned" and (cert or length):
     raise SystemExit("Unexpected certificate table")
 if mode == "signed" and (not cert or length < 8 or cert + length > len(pe)):
     raise SystemExit("Missing or invalid certificate table")
-for field in ("OpenWhispr Lite", "OpenWhisprLite.exe", version + ".0"):
+for field in ("BloodASR", "BloodASR.exe", version + ".0"):
     if (field + "\0").encode("utf-16le") not in pe:
         raise SystemExit(f"Missing PE metadata {field}")
 dest = root / "dist"
 dest.mkdir(exist_ok=True)
-name = f"OpenWhisprLite-{version}-win-x64-{mode}"
+name = f"BloodASR-{version}-win-x64-{mode}"
 path = dest / (name + ".zip")
 with zipfile.ZipFile(path, "w") as archive:
     for file in files:

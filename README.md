@@ -1,8 +1,8 @@
-# OpenWhispr Lite
+# BloodASR
 
-**Windows x64 · Russian interface · Preview 0.2.1**
+**Windows x64 · Russian interface · Preview 0.2.2**
 
-[Download portable ZIP (unsigned)](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip) · [SHA-256](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip.sha256) · [Release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1)
+[Previous build · OpenWhispr Lite 0.2.1 (unsigned ZIP)](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip) · [SHA-256](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip.sha256) · [Release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1)
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
@@ -12,9 +12,13 @@ Dictate into a text field or transcribe a long recording with your own OpenAI-co
 
 This is an independent implementation of the [remote dictation workflow](https://github.com/levkovalenko/openwhispr/tree/e46c1a18acb55ee930f775cf5b418fd9453c01bb). It is not an official release of OpenWhispr.
 
+## Upgrading from OpenWhispr Lite
+
+Version 0.2.2 introduces the name **BloodASR** and the executable `BloodASR.exe`. The previous 0.2.1 download above still contains `OpenWhisprLite.exe`. Quit the old tray app before starting BloodASR. The stored endpoints and keys are shared across versions. If login startup is enabled, open settings in BloodASR and save once to point Windows to the new EXE.
+
 ## Getting started
 
-1. On Windows 10 or 11 x64, extract the portable ZIP from [Releases](https://github.com/levkovalenko/blood-asr/releases) or build from source. For development builds, open a successful [Windows x64 run](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml?query=branch%3Amaster), download the `windows-x64-unsigned` artifact and extract the ZIP inside. Check the SHA-256 digest before running `OpenWhisprLite.exe`. Preview 0.2.1 is **unsigned**. Respect Windows security warnings and your organization's application policy.
+1. On Windows 10 or 11 x64, build from source or open a successful [Windows x64 run](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml?query=branch%3Amaster). Download the `windows-x64-unsigned` artifact and extract the ZIP inside. Check the SHA-256 digest before running `BloodASR.exe`. Preview 0.2.2 is **unsigned**. Respect Windows security warnings and your organization's application policy.
 2. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
 4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. A red microphone indicates recording. Use **Esc** when available or cancel from the tray. The microphone limit is five minutes.
@@ -30,16 +34,16 @@ Optional preview sends short audio batches during dictation, then the whole reco
 
 ## Code signing policy
 
-The 0.2.1 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
+The 0.2.2 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
 
 The repository owner reviews outside contributions and release drafts. Signing is disabled by default. If enabled for a future release, only a version tag can trigger an approval request. A failed request or an unexpected signer blocks the signed package. See the [privacy policy](PRIVACY.md).
 
 Verify the ZIP and extracted file in PowerShell, replacing the example names if needed.
 
 ```powershell
-$zip = 'OpenWhisprLite-0.2.1-win-x64-unsigned.zip'
+$zip = 'BloodASR-0.2.2-win-x64-unsigned.zip'
 (Get-FileHash $zip -Algorithm SHA256).Hash
-Get-AuthenticodeSignature ".\$($zip -replace '\.zip$','')\OpenWhisprLite.exe" |
+Get-AuthenticodeSignature ".\$($zip -replace '\.zip$','')\BloodASR.exe" |
   Format-List Status, SignerCertificate
 ```
 

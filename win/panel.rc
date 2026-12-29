@@ -2,7 +2,7 @@
 #include <windows.h>
 101 DIALOGEX 0, 0, 492, 306
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
-CAPTION "OpenWhispr Lite    /    Настройки"
+CAPTION "BloodASR    /    Настройки"
 FONT 9, "Segoe UI"
 BEGIN
     GROUPBOX "1    Распознавание речи · ASR", -1, 8, 6, 235, 190
@@ -44,7 +44,7 @@ END
 
 102 DIALOGEX 0, 0, 435, 292
 STYLE DS_SETFONT | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_POPUP
-CAPTION "OpenWhispr Lite    /    Расшифровка файла"
+CAPTION "BloodASR    /    Расшифровка файла"
 FONT 10, "Segoe UI"
 BEGIN
     LTEXT "Открываю файл…", 501, 12, 12, 410, 15, SS_PATHELLIPSIS | SS_NOPREFIX

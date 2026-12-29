@@ -10,7 +10,7 @@
 #include <string.h>
 #include "api.h"
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
-#define TITLE L"OpenWhispr Lite"
+#define TITLE L"BloodASR"
 #define INSERT_TEXT 1u
 #define QUIET_MODE 2u
 

@@ -16,11 +16,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "OpenWhispr Lite for Windows"
+            VALUE "FileDescription", "BloodASR for Windows"
             VALUE "FileVersion", APP_VERSION
-            VALUE "InternalName", "OpenWhisprLite"
-            VALUE "OriginalFilename", "OpenWhisprLite.exe"
-            VALUE "ProductName", "OpenWhispr Lite"
+            VALUE "InternalName", "BloodASR"
+            VALUE "OriginalFilename", "BloodASR.exe"
+            VALUE "ProductName", "BloodASR"
             VALUE "ProductVersion", APP_VERSION
         END
     END

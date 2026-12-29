@@ -31,7 +31,7 @@ static unsigned __stdcall perform(void *opaque) {
     int timeout = j->preview ? 10000 : 60000;
     ULONGLONG until = GetTickCount64() + timeout;
     if (!parse_url(&j->settings, &ep) || canceled(j)) goto end;
-    session = WinHttpOpen(L"OpenWhisprLite/0.2", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    session = WinHttpOpen(L"BloodASR/0.2", WINHTTP_ACCESS_TYPE_NO_PROXY,
                           NULL, NULL, 0);
     if (!session || !WinHttpSetTimeouts(session, 5000, 5000, timeout, timeout)) goto end;
     host = WinHttpConnect(session, ep.host, ep.port, 0);

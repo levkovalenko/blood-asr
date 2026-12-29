@@ -21,6 +21,6 @@ x86_64-w64-mingw32-windres -c 65001 -i win/panel.rc -o "$dir/panel.o"
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" win/*.c \
   -mwindows -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
-  -o "$dir/OpenWhisprLite.exe"
-mv "$dir/OpenWhisprLite.exe" out/
-sha256sum out/OpenWhisprLite.exe
+  -o "$dir/BloodASR.exe"
+mv "$dir/BloodASR.exe" out/
+sha256sum out/BloodASR.exe

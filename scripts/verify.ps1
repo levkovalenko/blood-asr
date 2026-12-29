@@ -5,11 +5,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$file = Get-Item -LiteralPath (Join-Path $PSScriptRoot '../out/bundle/OpenWhisprLite.exe')
+$file = Get-Item -LiteralPath (Join-Path $PSScriptRoot '../out/bundle/BloodASR.exe')
 $info = $file.VersionInfo
 $expected = "$Version.0"
-if ($info.ProductName -cne 'OpenWhispr Lite' -or
-    $info.OriginalFilename -cne 'OpenWhisprLite.exe' -or
+if ($info.ProductName -cne 'BloodASR' -or
+    $info.InternalName -cne 'BloodASR' -or
+    $info.FileDescription -cne 'BloodASR for Windows' -or
+    $info.OriginalFilename -cne 'BloodASR.exe' -or
     $info.ProductVersion -cne $expected -or $info.FileVersion -cne $expected -or
     $info.FileVersionRaw.ToString() -cne $expected -or $info.ProductVersionRaw.ToString() -cne $expected) {
     throw "Invalid file metadata for $expected"

@@ -55,7 +55,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-pe
-          path: out/OpenWhisprLite.exe
+          path: out/BloodASR.exe
           if-no-files-found: error
 
   sign:
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-pe
-          path: signed/OpenWhisprLite.exe
+          path: signed/BloodASR.exe
           if-no-files-found: error
 
   verify:
@@ -113,7 +113,7 @@ jobs:
         shell: pwsh
         run: |
           if ($env:MODE -eq 'signed') {
-            Copy-Item out/signed/OpenWhisprLite.exe out/bundle/OpenWhisprLite.exe -Force
+            Copy-Item out/signed/BloodASR.exe out/bundle/BloodASR.exe -Force
           }
           ./scripts/verify.ps1 -Version $env:VERSION -Mode $env:MODE
           Set-Content out/version.txt $env:VERSION -Encoding ascii
@@ -156,4 +156,4 @@ jobs:
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ./*.zip ./*.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-            --title "OpenWhispr Lite $GITHUB_REF_NAME ($MODE)" --notes-file notes.md
+            --title "BloodASR $GITHUB_REF_NAME ($MODE)" --notes-file notes.md
