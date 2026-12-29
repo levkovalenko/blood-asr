@@ -2,9 +2,9 @@
 
 # BloodASR
 
-**Windows x64 · Russian interface · Preview 0.4.0**
+**Windows x64 · Russian interface · Preview 0.5.0**
 
-**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.4.0/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.4.0) · Unsigned preview
+**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.5.0/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.5.0) · Unsigned preview
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
@@ -20,13 +20,20 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 <img src="assets/dark.png" width="850" alt="Local history in the dark theme with sample dictations">
 
+## New in 0.5.0
+
+- WebRTC voice activity detection helps time previews. Native Edit fields use Windows paste and Windows Terminal gets Ctrl + Shift + V. Other editors use Ctrl + V.
+- **Ещё → Диктовка и приватность** offers an optional 400 ms pre-roll, encrypted crash recovery, local learning from two matching single-word corrections in standard Edit controls, and GitHub update checks with download at startup. All four options default to off. Launching the unsigned installer requires confirmation. You can also add per-application LLM instructions, one per line, such as `Code.exe = Preserve identifier case`.
+- **Ещё** includes recording microphone and default system audio to a local WAV, importing a direct HTTPS media link and checking for updates manually. Both meeting recordings and downloads stay on disk. Sending them to ASR requires a separate confirmation.
+- Select several files to transcribe them in order and save results beside each source. Under **Словарь** the experimental local speaker option groups short segments by pitch and spectrum. It can confuse voices and misses overlapping speech. The configured speech server still handles transcription.
+
 ## Upgrading from OpenWhispr Lite
 
 Version 0.2.2 introduced the name **BloodASR** and the executable `BloodASR.exe`. The previous 0.2.1 release contains `OpenWhisprLite.exe`. Quit the old tray app before starting BloodASR. The stored endpoints and keys are shared across versions. If login startup is enabled, open settings in BloodASR and save once to point Windows to the new EXE.
 
 ## Getting started
 
-1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.4.0/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.4.0 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
+1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.5.0/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.5.0 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
 2. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
 4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. Click the shortcut in the header to record a new binding such as F8 or Ctrl + Space. You can also tap a modifier combination. Use **Проверить микрофон** in settings to check the selected input locally. During recording, the mouth in the tray changes to a red microphone. Use **Esc** when available or cancel from the tray. The shortcut picker also supports hold-to-talk, a secondary toggle, repeat paste and voice editing of a selection in compatible native controls. Voice editing sends selected text to the configured LLM on explicit invocation.
@@ -46,7 +53,7 @@ Select **Словарь** to add phrase replacements, enable app-specific style 
 
 ## Code signing policy
 
-The 0.4.0 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
+The 0.5.0 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
 
 The repository owner reviews outside contributions and release drafts. Signing is disabled by default. If enabled for a future release, only a version tag can trigger an approval request. A failed request or an unexpected signer blocks the signed package. See the [privacy policy](PRIVACY.md).
 
@@ -57,11 +64,11 @@ Verify the installer from the download folder in PowerShell.
 Get-AuthenticodeSignature .\BloodASR-Setup.exe | Format-List Status, SignerCertificate
 ```
 
-Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.4.0). For this preview, the expected status is `NotSigned`.
+Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.5.0). For this preview, the expected status is `NotSigned`.
 
 ## Build and test
 
-On x86-64 Ubuntu 24.04 or WSL2 with a recent CPU, run the following in the repository root. The script downloads the pinned Blood and LLVM-MinGW archives, verifies their SHA-256 hashes, builds the EXE, runs tests and packages an unsigned ZIP under `dist/`.
+On x86-64 Ubuntu 24.04 or WSL2 with a recent CPU, run the following in the repository root. The script downloads the pinned Blood, LLVM-MinGW and WebRTC VAD archives, verifies their SHA-256 hashes, builds the EXE, runs tests and packages an unsigned ZIP under `dist/`.
 
 ```bash
 sudo apt-get update
