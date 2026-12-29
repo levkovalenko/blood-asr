@@ -20,11 +20,13 @@ static int open_device(HWAVEIN *h) {
 #define waveInUnprepareHeader(h,b,s) ((b)->dwFlags=0)
 #define waveInReset(h) 0
 #define waveInClose(h) fclose(recording)
+#define standby_tick device_standby_tick
 #define ow_capture device_capture
 #include "../win/audio.c"
 #undef ow_capture
+#undef standby_tick
 
-int ow_capture(int stop,uint8_t *out,size_t cap) {
+static void provide_frames(void) {
     for (unsigned i=0;mic && i<COUNT(blocks) && GetTickCount64()-began>=(emitted+1)*50;i++) {
         WAVEHDR *h=&blocks[(first+i)%COUNT(blocks)];
         size_t got=fread(h->lpData,1,h->dwBufferLength,recording);
@@ -33,5 +35,12 @@ int ow_capture(int stop,uint8_t *out,size_t cap) {
         h->dwFlags=WHDR_PREPARED|WHDR_DONE;
         emitted++;
     }
+}
+void standby_tick(BOOL enabled) {
+    if (warming()) provide_frames();
+    device_standby_tick(enabled);
+}
+int ow_capture(int stop,uint8_t *out,size_t cap) {
+    provide_frames();
     return device_capture(stop,out,cap);
 }

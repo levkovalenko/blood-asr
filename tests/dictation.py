@@ -459,6 +459,48 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert "First" in Path("one.wav.srt").read_text(encoding="utf-8")
                 assert "Second" in Path("two.wav.srt").read_text(encoding="utf-8")
                 print("PASS: two selected WAVs, separate ordered output files",flush=True)
+                close_progress(progress)
+                file_run=False
+                def privacy(on):
+                    post(panel,0x8000+21,31,0)
+                    d=wait("privacy options",lambda:dialog("Диктовка и приватность"))
+                    for id in (951,952):
+                        send(ctrl(d,id),241,int(on),0)
+                    post(ctrl(d,1),245,0,0)
+                    wait("save privacy options",lambda:not visible(d))
+                privacy(True)
+                start_count=len(recordings)
+                scenario.extend(["warm","restored"])
+                time.sleep(.92)
+                start_hold()
+                time.sleep(.24)
+                stop_hold()
+                wait("warm audio submitted",lambda:len(recordings)==start_count+1 and txt(ctrl(home,610))=="Диктовать")
+                clip=recordings[-1]
+                assert 17600<=len(clip)<=35200 and Path("speech.pcm").read_bytes().find(clip)>0,len(clip)
+                print("PASS: 400 ms pre-roll precedes hotkey speech, contiguous bytes",len(clip),flush=True)
+                backups=Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"Recovery"
+                assert not list(backups.glob("*.voice"))
+                time.sleep(.45)
+                start_hold()
+                wait("pending encrypted snapshot",lambda:list(backups.glob("*.voice")))
+                client.kill()
+                client.wait()
+                stop_hold()
+                assert len(list(backups.glob("*.voice")))==1
+                client=subprocess.Popen([str(Path("dictation-test.exe").resolve())])
+                home=wait("restart after crash",lambda:find("BloodASRHome",None))
+                panel=find("OWLiteWindow","BloodASR")
+                time.sleep(.45)
+                assert len(recordings)==start_count+1
+                post(panel,0x8000+21,35,0)
+                question=wait("confirm recovery",lambda:dialog("BloodASR"))
+                assert ctrl(question,6)
+                post(ctrl(question,6),245,0,0)
+                wait("restore after restart and remove file",lambda:len(recordings)==start_count+2 and not list(backups.glob("*.voice")))
+                assert len(recordings[-1])>=64000 and Path("speech.pcm").read_bytes().find(recordings[-1])>=0
+                privacy(False)
+                print("PASS: forced process termination, restart, explicit recovery, original PCM and cleanup",flush=True)
         finally:
             if target.poll() is None: target.terminate()
             target.wait()
