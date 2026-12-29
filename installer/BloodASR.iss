@@ -39,9 +39,10 @@ Name: "{userdesktop}\BloodASR"; Filename: "{app}\BloodASR.exe"; WorkingDir: "{ap
 Filename: "{app}\BloodASR.exe"; Description: "Запустить BloodASR"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 const
   RunPath = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Current: String;
 begin
