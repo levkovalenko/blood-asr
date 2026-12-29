@@ -65,6 +65,14 @@ static void CALLBACK try_shortcut(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     PostMessage(d,WM_COMMAND,IDOK,0);
 }
 
+static void CALLBACK extras_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
+    (void)h; (void)msg; (void)time;
+    KillTimer(NULL,timer);
+    HWND d=FindWindow(L"#32770",L"Диктовка и приватность");
+    CHECK(d && GetDlgItem(d,951));
+    snapshot(d,"privacy.bmp");
+    PostMessage(d,WM_COMMAND,IDCANCEL,0);
+}
 static void CALLBACK style_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     (void)h; (void)msg; (void)time;
     KillTimer(NULL,timer);
@@ -117,6 +125,7 @@ int main(int argc, char **argv) {
     free(text);
     home_update();
     snapshot(app,"history.bmp");
+    CHECK(SetTimer(NULL,0,180,extras_test)); extras_show(app);
     SendDlgItemMessage(app,614,LB_SETCURSEL,1,0);
     SendDlgItemMessage(app,614,WM_KEYDOWN,VK_RETURN,0);
     pump();

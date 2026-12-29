@@ -174,7 +174,7 @@ BOOL custom_tone(const WCHAR *name,WCHAR *tone,size_t cap);
 void monitor_correction(HWND field,const WCHAR *inserted);
 void learn_tick(void);
 BOOL learn_exact(const WCHAR *before,const WCHAR *after);
-BOOL paste_native(HWND field,const WCHAR *value);
+int paste_native(HWND field,const WCHAR *value);
 BOOL is_terminal(HWND target);
 HWND result_focus(void);
 void standby_tick(BOOL enabled);

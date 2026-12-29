@@ -501,6 +501,51 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert len(recordings[-1])>=64000 and Path("speech.pcm").read_bytes().find(recordings[-1])>=0
                 privacy(False)
                 print("PASS: forced process termination, restart, explicit recovery, original PCM and cleanup",flush=True)
+                # Verify the keyboard insertion path against a real Chromium renderer.
+                browsers=[Path(os.environ[root])/app for root in ("ProgramFiles","ProgramFiles(x86)")
+                          for app in ("Google/Chrome/Application/chrome.exe","Microsoft/Edge/Application/msedge.exe")]
+                exe=next(p for p in browsers if p.is_file())
+                page=Path("paste.html").resolve()
+                page.write_text("""<!doctype html><meta charset="utf-8"><title>BloodASR-browser</title>
+                  <textarea autofocus style="position:fixed;inset:0;width:100%;height:100%"
+                  oninput="document.title='BloodASR-result-'+this.value"></textarea>""",encoding="utf-8")
+                browser=subprocess.Popen([str(exe),"--no-first-run","--no-default-browser-check",
+                    "--disable-background-networking","--disable-sync","--window-size=700,420",
+                    "--user-data-dir="+str(Path("paste-profile").resolve()),"--app="+page.as_uri()])
+                enum_cb=c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+                enum_windows=api("EnumWindows",w.BOOL,enum_cb,w.LPARAM)
+                title=api("GetWindowTextW",c.c_int,w.HWND,w.LPWSTR,c.c_int)
+                def caption(h):
+                    buf=c.create_unicode_buffer(512)
+                    title(h,buf,len(buf))
+                    return buf.value
+                def find_browser():
+                    matches=[]
+                    @enum_cb
+                    def each(h,p):
+                        if visible(h) and "BloodASR-browser" in caption(h): matches.append(h)
+                        return True
+                    enum_windows(each,0)
+                    return matches[0] if matches else None
+                web=None
+                try:
+                    web=wait("Chromium textarea loaded",find_browser,25)
+                    time.sleep(.65)
+                    focus(web)
+                    assert bounds(web,c.byref(rect))
+                    at((rect.left+rect.right)//2,(rect.top+rect.bottom)//2)
+                    wait("Chromium has focus",lambda:foreground()==web)
+                    scenario.append("Проверка браузера")
+                    start_hold()
+                    time.sleep(.48)
+                    assert visible(panel) and foreground()==web
+                    stop_hold()
+                    wait("Chromium pasted Unicode into textarea through Ctrl+V",
+                         lambda:"BloodASR-result-Проверка браузера" in caption(web))
+                finally:
+                    if web: post(web,16,0,0)
+                    try: browser.wait(4)
+                    except subprocess.TimeoutExpired: browser.terminate()
         finally:
             if target.poll() is None: target.terminate()
             target.wait()

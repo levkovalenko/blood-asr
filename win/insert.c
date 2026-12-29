@@ -19,11 +19,11 @@ static BOOL focused_edit(HWND field) {
     GUITHREADINFO t={0}; t.cbSize=sizeof t;
     return GetGUIThreadInfo(0,&t) && t.hwndFocus==field && native_edit(field);
 }
-BOOL paste_native(HWND h,const WCHAR *value) {
+int paste_native(HWND h,const WCHAR *value) {
     if (!value || !focused_edit(h)) return FALSE;
     DWORD_PTR unused;
     // Do not issue Ctrl+V as well on a timeout. The paste may complete later.
-    if (!SendMessageTimeout(h,WM_PASTE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,350,&unused)) return TRUE;
+    if (!SendMessageTimeout(h,WM_PASTE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,350,&unused)) return -1;
     if (extras.learn && !*command_source()) monitor_correction(h,value);
     return TRUE;
 }

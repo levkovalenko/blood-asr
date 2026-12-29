@@ -37,6 +37,7 @@ static HWND focused(HWND window) {
 }
 
 void stop_capture(void) {
+    warm_len=0; SecureZeroMemory(warm,sizeof warm);
     if (!mic) return;
     waveInReset(mic);
     for (size_t n=0; n<COUNT(blocks); ++n)

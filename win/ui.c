@@ -824,8 +824,9 @@ int ow_deliver(const char *text,size_t len,int copy) {
             for (int i=0;i<25 && modifiers_held();i++) Sleep(10);
             if (!modifiers_held() && same_target() && sequence==GetClipboardSequenceNumber() &&
                 GetClipboardOwner()==window) {
-                if (paste_native(result_focus(),value)) result=1;
-                else {
+                int native=paste_native(result_focus(),value);
+                if (native>0) result=1;
+                else if (!native) {
                     WORD order[]={VK_CONTROL,VK_SHIFT,'V'};
                     BOOL terminal=is_terminal(result_window());
                     if (!terminal) order[1]='V';
