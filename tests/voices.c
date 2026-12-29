@@ -1,4 +1,5 @@
 #include "../win/voices.h"
+#include "../win/mix.h"
 #include <assert.h>
 #include <stdio.h>
 static void tone(int16_t *out,double frequency,double volume) {
@@ -13,5 +14,12 @@ int main(void) {
     tone(pcm,110,4000); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==1);
     tone(pcm,235,7000); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==2);
     tone(pcm,111,2500); assert(voice_label(&bank,(uint8_t *)pcm,sizeof pcm)==1);
+    MixBuffer buffer={0};
+    for (int i=0;i<44100;i++) render_sample(&buffer,12000,44100);
+    assert(buffer.used==16000);
+    int16_t input[2]={4000,32767};
+    mix_audio(&buffer,(uint8_t *)input,sizeof input);
+    assert(input[0]==12000 && input[1]==32767);
+    puts("PASS: 44.1 kHz loopback downsampling, 16 kHz microphone mix, clipping");
     puts("PASS: speaker classifier smoke test, silence and two synthetic harmonic sources A-B-A");
 }

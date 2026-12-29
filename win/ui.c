@@ -128,7 +128,8 @@ static void menu(void) {
         AppendMenu(m, MF_STRING, 4, L"Скопировать последний текст");
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
         AppendMenu(m, MF_SEPARATOR, 0, NULL);
-        if (recovery_available()) {
+        AppendMenu(m, MF_STRING,MEETING,L"Записать встречу в WAV…");
+            if (recovery_available()) {
                 AppendMenu(m,MF_STRING,RESTORE_CLIP,L"Восстановить диктовки…");
                 AppendMenu(m,MF_STRING,CLEAR_RECOVERED,L"Удалить аварийные копии…");
             }
@@ -678,6 +679,15 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
+                if (msg.wParam==MEETING) {
+                    if (phase || settings_dialog || final_busy() || has_pending()) continue;
+                    modal=TRUE; standby_close();
+                    HWND owner=FindWindow(L"BloodASRHome",NULL);
+                    BOOL transcribe=meeting_record(IsWindowVisible(owner)?owner:NULL);
+                    modal=FALSE;
+                    if (transcribe) return 9;
+                    continue;
+                }
                 if (msg.wParam==RESTORE_CLIP || msg.wParam==CLEAR_RECOVERED) {
                     if (phase || settings_dialog || has_pending()) continue;
                     BOOL remove=msg.wParam==CLEAR_RECOVERED;
@@ -692,7 +702,8 @@ int ow_next(int next_phase) {
                 if (msg.wParam==EXPAND) {
                     if (phase || settings_dialog) continue;
                     modal=TRUE; standby_close();
-                    extras_show(FindWindow(L"BloodASRHome",NULL));
+                    HWND owner=FindWindow(L"BloodASRHome",NULL);
+                    extras_show(IsWindowVisible(owner)?owner:NULL);
                     modal=FALSE;
                     if (extras.preroll || extras.learn) SetTimer(window,93,100,NULL);
                     else KillTimer(window,93);

@@ -114,6 +114,9 @@ class Server(BaseHTTPRequestHandler):
         if len(pcm)==32000 and not any(pcm):
             self.send_json({"text":""})
             return
+        if file_run=="multi" and name=="recording.wav":
+            self.send_json({"text":"First" if pcm[0]==1 else "Second"})
+            return
         if file_run in ("interrupt","resume") and name=="recording.wav":
             part=1+len(checkpoint_parts)
             if part==2 and file_run=="interrupt":
@@ -439,6 +442,23 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert rest.splitlines()[1].split(" --> ")[0]==partial.splitlines()[1].split(" --> ")[1]
                 assert "Part 1" not in rest and "Part 2" in rest and "00:00:30,000" in rest
                 print("PASS: interrupt, reopen after HTTP 503, resume exact PCM and SRT timeline",flush=True)
+                close_progress(progress)
+                file_run="multi"
+                for i,name in enumerate(["one.wav","two.wav"],1):
+                    with wave.open(name,"wb") as file:
+                        file.setframerate(16000)
+                        file.setsampwidth(2)
+                        file.setnchannels(1)
+                        file.writeframes(bytes([i])*64000)
+                post(ctrl(home,611),245,0,0)
+                question=wait("confirm sending two selected files",lambda:dialog("BloodASR"))
+                assert ctrl(question,6)
+                post(ctrl(question,6),245,0,0)
+                progress=wait("second job in batch",lambda:dialog("BloodASR    /    Файл 2 из 2"))
+                wait("batch complete",lambda:txt(ctrl(progress,2))=="Закрыть")
+                assert "First" in Path("one.wav.srt").read_text(encoding="utf-8")
+                assert "Second" in Path("two.wav.srt").read_text(encoding="utf-8")
+                print("PASS: two selected WAVs, separate ordered output files",flush=True)
         finally:
             if target.poll() is None: target.terminate()
             target.wait()

@@ -3,6 +3,14 @@
 #include "../win/platform.h"
 #include <commdlg.h>
 static BOOL test_input(OPENFILENAMEW *picker) {
+    static unsigned request;
+    if (++request==4) {
+        DWORD length=GetCurrentDirectory(picker->nMaxFile,picker->lpstrFile);
+        static const WCHAR selected[]=L"one.wav\0two.wav\0";
+        if (!length || length+1+COUNT(selected)>picker->nMaxFile) return FALSE;
+        memcpy(picker->lpstrFile+length+1,selected,sizeof selected);
+        return TRUE;
+    }
     DWORD n=GetFullPathNameW(L"fixture.wav",picker->nMaxFile,picker->lpstrFile,NULL);
     return n && n<picker->nMaxFile;
 }

@@ -158,6 +158,7 @@ BOOL can_replace_selection(void);
 BOOL queue_full(void);
 #define EXPAND 31
 #define MEETING 32
+BOOL meeting_record(HWND owner);
 #define IMPORT_URL 33
 #define UPDATES 34
 #define RESTORE_CLIP 35
