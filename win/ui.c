@@ -113,6 +113,7 @@ static void menu(void) {
     HMENU m = CreatePopupMenu();
     if (!m) return;
     AppendMenu(m, MF_STRING, OPEN_HOME, L"Расшифровки");
+    if (warming()) AppendMenu(m,MF_STRING|MF_GRAYED,0,L"Микрофон открыт · предзапись 400 мс");
     show_memory(m);
     if (phase==1) AppendMenu(m,MF_STRING,PAUSE_INPUT,is_paused()?L"Продолжить запись":L"Пауза");
     if (phase) AppendMenu(m, MF_STRING, 3, file_active() ? L"Прервать расшифровку" : L"Отменить диктовку");
@@ -127,6 +128,7 @@ static void menu(void) {
         AppendMenu(m, MF_STRING, 4, L"Скопировать последний текст");
         AppendMenu(m, MF_STRING, 11, L"Скопировать исходный текст ASR");
         AppendMenu(m, MF_SEPARATOR, 0, NULL);
+        AppendMenu(m,MF_STRING,EXPAND,L"Диктовка и приватность…");
         AppendMenu(m, MF_STRING, 5, L"Настройки…");
     }
     AppendMenu(m, MF_SEPARATOR, 0, NULL);
@@ -339,6 +341,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (l == WM_LBUTTONUP) send_command(OPEN_HOME);
         return 0;
     case WM_TIMER:
+        if (w==93) {
+            standby_tick(!phase && !settings_dialog && !modal);
+            if (extras.learn) learn_tick();
+            return 0;
+        }
         if (w == HIDE && tone>2) { KillTimer(h,HIDE); ShowWindow(h,SW_HIDE); update_tooltip(); }
         if (w == 43) tick_overlay();
         return 0;
@@ -494,6 +501,7 @@ void ow_status(int mode,const char *text,size_t len) {
 
 int ow_settings(void) {
     modal = TRUE;
+    standby_close();
     BOOL saved = edit_settings();
     modal = FALSE;
     return saved;
@@ -553,6 +561,7 @@ int ow_open(void) {
     if (RegGetValue(HKEY_CURRENT_USER,prefs,L"Panel",RRF_RT_REG_BINARY,NULL,&position,&pos_bytes)!=ERROR_SUCCESS ||
         pos_bytes!=sizeof position) ZeroMemory(&position,sizeof position);
     preferences_init();
+    extras_init();
     load_microphone();
     init_shortcut(window);
     font=make_font(19,FW_NORMAL);
@@ -560,6 +569,7 @@ int ow_open(void) {
     history_init();
     startup_status("loading-settings", 0);
     BOOL configured = load_settings();
+    if (extras.preroll || extras.learn) SetTimer(window,93,100,NULL);
     icon.cbSize = sizeof icon;
     icon.hWnd = window;
     icon.uID = 1;
@@ -663,6 +673,16 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
+                if (msg.wParam==EXPAND) {
+                    if (phase || settings_dialog) continue;
+                    modal=TRUE; standby_close();
+                    extras_show(FindWindow(L"BloodASRHome",NULL));
+                    modal=FALSE;
+                    if (extras.preroll || extras.learn) SetTimer(window,93,100,NULL);
+                    else KillTimer(window,93);
+                    home_update();
+                    continue;
+                }
                 if (msg.wParam == 8) {
                     if ((failed_count() || phase || has_pending()) &&
                         MessageBox(NULL,L"При выходе текущая задача и неотправленный звук будут потеряны. Выйти?",TITLE,MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) continue;
@@ -760,13 +780,21 @@ int ow_deliver(const char *text,size_t len,int copy) {
             for (int i=0;i<25 && modifiers_held();i++) Sleep(10);
             if (!modifiers_held() && same_target() && sequence==GetClipboardSequenceNumber() &&
                 GetClipboardOwner()==window) {
-                INPUT keys[4]={0};
-                for (int i=0;i<4;i++) {
-                    keys[i].type=INPUT_KEYBOARD;
-                    keys[i].ki.wVk=(i==0 || i==3)?VK_CONTROL:'V';
-                    keys[i].ki.dwFlags=i>=2?KEYEVENTF_KEYUP:0;
+                if (paste_native(result_focus(),value)) result=1;
+                else {
+                    WORD order[]={VK_CONTROL,VK_SHIFT,'V'};
+                    BOOL terminal=is_terminal(result_window());
+                    if (!terminal) order[1]='V';
+                    UINT k=terminal?3:2;
+                    INPUT keys[6]={0};
+                    for (UINT i=0;i<k;i++) {
+                        keys[i].type=INPUT_KEYBOARD;
+                        keys[i].ki.wVk=order[i];
+                        keys[2*k-1-i]=keys[i];
+                        keys[2*k-1-i].ki.dwFlags=KEYEVENTF_KEYUP;
+                    }
+                    if (SendInput(2*k,keys,sizeof(INPUT))==2*k) result=1;
                 }
-                if (SendInput(4,keys,sizeof(INPUT))==4) result=1;
             }
         }
         if (copy==2) { free(value); return result; }
@@ -780,6 +808,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
 }
 
 void ow_close(void) {
+    reset_learning(); standby_close();
     shutdown_queue();
     release_raw();
     ow_abort();

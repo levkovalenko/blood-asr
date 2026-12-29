@@ -15,7 +15,7 @@
 #define ROSE (dark_theme()?RGB(78,34,54):RGB(255,235,240))
 #define ONE (DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS)
 #define CENTER (ONE|DT_CENTER)
-enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON, PERSONAL, METRICS };
+enum { RECORD=610, FILE_BUTTON, SETTINGS, FILTER, RESULTS, CLEAR, HOTKEY_BUTTON, PERSONAL, METRICS, MORE };
 static HWND home, list, filter, viewer;
 static HBRUSH paper_brush(void) {
     static HBRUSH dark;
@@ -299,12 +299,13 @@ static void paint(HWND h,HDC dc) {
     box(dc,31,r.bottom-27,8,8,ready?RGB(24,148,107):RED,4);
     WCHAR info[380];
     if (failed_count()) swprintf(info,COUNT(info),L"Повторить через трей   ·   записей в памяти %d",failed_count());
+    else if (extras.preroll) wcscpy(info,L"Предзапись включена   ·   400 мс");
     else if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
     else if (!ready) wcscpy(info,L"Укажите сервер ASR в настройках");
     else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls   ·   %ls",profile_label(),
         config.options & QUIET_MODE ? L"Скрытый режим" : config.enabled ? L"Превью включено":L"Превью выключено",
         editor.enabled?L"ASR + LLM":L"ASR",config.model);
-    label(dc,small,info,47,r.bottom-46,w-348,46,save_error?RED:SUB,ONE);
+    label(dc,small,info,47,r.bottom-46,w-457,46,save_error?RED:SUB,ONE);
 
 }
 
@@ -486,6 +487,7 @@ static void button(HWND h,int id,const WCHAR *s) {
 }
 static void layout(HWND h,int w,int height) {
     MoveWindow(GetDlgItem(h,PERSONAL),w-525,16,110,40,TRUE);
+    MoveWindow(GetDlgItem(h,MORE),w-402,height-42,105,36,TRUE);
     MoveWindow(GetDlgItem(h,METRICS),w-289,height-42,120,36,TRUE);
     MoveWindow(GetDlgItem(h,SETTINGS),w-175,16,147,40,TRUE);
     MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-403,16,216,40,TRUE);
@@ -505,6 +507,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         button(h,RECORD,L"Диктовать");
         button(h,FILE_BUTTON,L"Открыть файл");
         button(h,PERSONAL,L"Словарь");
+        button(h,MORE,L"Ещё");
         button(h,METRICS,L"Аналитика");
         button(h,SETTINGS,L"Настройки");
         button(h,HOTKEY_BUTTON,shortcut_label);
@@ -527,6 +530,16 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp)!=FILTER && HIWORD(wp)!=BN_CLICKED) return 0;
         switch (LOWORD(wp)) {
+        case MORE: {
+            if (activity || settings_dialog) break;
+            HMENU menu=CreatePopupMenu();
+            AppendMenu(menu,MF_STRING,EXPAND,L"Диктовка и приватность…");
+            RECT r; GetWindowRect(GetDlgItem(h,MORE),&r);
+            UINT id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,r.left,r.top,0,h,NULL);
+            DestroyMenu(menu);
+            if (id) send_command(id);
+            break;
+        }
         case PERSONAL: if (!activity && !settings_dialog) personalize(h); break;
         case METRICS: if (!activity) show_metrics(h); break;
         case SETTINGS: send_command(5); break;
@@ -633,7 +646,7 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
     if (previous!=activity) {
         action_label();
         EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
-        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL,METRICS};
+        int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON,PERSONAL,METRICS,MORE};
         for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
     }
     invalidate_banner();

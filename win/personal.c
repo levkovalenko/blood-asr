@@ -38,7 +38,8 @@ int parallelism(void) { return 1+(int)min(2u,prefs.workers); }
 const WCHAR *instructions_for(HWND h) {
     static WCHAR out[2600];
     const WCHAR *tone=L"";
-    if (h && prefs.context) {
+    WCHAR custom[501];
+    if (h && (prefs.context || *extras.prompts)) {
         DWORD pid;
         if (GetWindowThreadProcessId(h,&pid)) {
             HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
@@ -48,12 +49,15 @@ const WCHAR *instructions_for(HWND h) {
                     WCHAR *exe=wcsrchr(name,L'\\');
                     if (exe) {
                         exe++;
+                        if (custom_tone(exe,custom,COUNT(custom))) tone=custom;
+                        else if (prefs.context) {
                         if (!_wcsicmp(exe,L"Code.exe") || !_wcsicmp(exe,L"pycharm64.exe") || !_wcsicmp(exe,L"Cursor.exe"))
                             tone=L"Сохрани идентификаторы, код, команды и написание технических терминов.";
                         if (!_wcsicmp(exe,L"Telegram.exe") || !_wcsicmp(exe,L"Discord.exe") || !_wcsicmp(exe,L"slack.exe"))
                             tone=L"Сохрани разговорный стиль переписки.";
                         if (!_wcsicmp(exe,L"OUTLOOK.EXE") || !_wcsicmp(exe,L"olk.exe") || !_wcsicmp(exe,L"thunderbird.exe"))
                             tone=L"Оформи текст как деловое письмо. Не добавляй обращение или подпись от себя.";
+                        }
                     }
                 }
                 CloseHandle(process);
@@ -184,4 +188,23 @@ void learn_pair(HWND owner,const WCHAR *before,const WCHAR *after) {
     if (wcslen(pair)+wcslen(next.rules)+3>=COUNT(next.rules)) { MessageBox(owner,L"Словарь заполнен.",TITLE,MB_OK); return; }
     wcscat(next.rules,L"\r\n"); wcscat(next.rules,pair);
     if (store_preferences(&next)) prefs=next;
+}
+BOOL learn_exact(const WCHAR *before,const WCHAR *after) {
+    Preferences next=prefs;
+    WCHAR buf[COUNT(prefs.rules)],*ctx=NULL;
+    wcscpy(buf,prefs.rules);
+    unsigned count=0;
+    for (WCHAR *p=wcstok(buf,L"\r\n",&ctx);p;p=wcstok(NULL,L"\r\n",&ctx)) {
+        WCHAR *eq=wcschr(p,L'=');
+        if (!eq) continue;
+        *eq=0;
+        if (!_wcsicmp(trim(p),before)) return FALSE;
+        count++;
+    }
+    size_t n=wcslen(next.rules),cap=COUNT(next.rules)-n;
+    if (count>=128 || cap<wcslen(before)+wcslen(after)+6) return FALSE;
+    swprintf(next.rules+n,cap,L"%ls%ls = %ls",n?L"\r\n":L"",before,after);
+    if (!store_preferences(&next)) return FALSE;
+    prefs=next;
+    return TRUE;
 }

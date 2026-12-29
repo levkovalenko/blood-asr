@@ -135,3 +135,22 @@ BEGIN
     LTEXT "Вставка учитывается при отправке команды. Редактор может отклонить её.",-1,16,192,209,38
     CONTROL "Готово",IDCANCEL,"Button",BS_OWNERDRAW | WS_TABSTOP,250,198,84,24
 END
+107 DIALOGEX 0, 0, 394, 306
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Диктовка и приватность"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Диктовка",601,14,12,351,17
+    CONTROL "Держать микрофон открытым между диктовками", 951, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,32,368,14
+    LTEXT "Последние 400 мс попадут в начало записи. Буфер хранится в памяти.",-1,29,48,354,15
+    CONTROL "Восстанавливать диктовки после сбоя", 952, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,68,368,14
+    LTEXT "Шифрованные копии звука на диске до отмены или успешной обработки.",-1,29,84,358,16
+    CONTROL "Учить словарь по исправлениям после вставки", 953, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,105,368,14
+    LTEXT "Только стандартные поля Edit. Новое слово после двух одинаковых правок.",-1,29,121,358,15
+    CONTROL "Проверять обновления на GitHub при запуске", 954, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14,140,368,14
+    LTEXT "Инструкции LLM для приложений",602,14,166,355,16
+    LTEXT "Одна строка на программу. Например, Telegram.exe = Сохрани мой стиль",-1,14,184,368,14
+    EDITTEXT 955,14,201,366,57,ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Отмена",IDCANCEL,"Button", BS_OWNERDRAW | WS_TABSTOP,198,271,77,24
+    CONTROL "Сохранить",IDOK,"Button", BS_OWNERDRAW | WS_TABSTOP,283,271,97,24
+END

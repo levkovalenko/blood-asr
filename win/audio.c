@@ -11,7 +11,14 @@ static ULONGLONG last_frame;
 static HWND target_window, target_focus;
 static DWORD recorded, draft;
 static int level;
-static BOOL paused;
+static BOOL paused,ready;
+static BYTE warm[12800];
+static size_t warm_len;
+BOOL warming(void) { return ready; }
+void standby_close(void) {
+    if (ready) stop_capture();
+    ready=FALSE; warm_len=0; SecureZeroMemory(warm,sizeof warm);
+}
 BOOL is_paused(void) { return paused; }
 void pause_capture(void) { if (mic) { paused=!paused; level=0; } }
 void ow_stop_input(void) {
@@ -148,7 +155,11 @@ error:
 
 int ow_start(void) {
     if (!voice_command()) select_target();
-    int ok=start_device(selected_device);
+    int ok=ready;
+    if (ready) {
+        ready=FALSE;
+        recorded=0; draft=0; level=0; paused=FALSE;
+    } else ok=start_device(selected_device);
     trace_stage("mic.winmm",capture_error);
     return ok;
 }
@@ -161,6 +172,11 @@ int test_microphone(HWND dlg) {
 int ow_capture(int stop, uint8_t *out, size_t cap) {
     if (!mic || (stop && waveInReset(mic))) return -1;
     size_t bytes = 0;
+    if (!ready && warm_len && cap>=warm_len+sizeof frames) {
+        memcpy(out,warm,warm_len);
+        bytes=warm_len; warm_len=0;
+        SecureZeroMemory(warm,sizeof warm);
+    }
     for (size_t n=0; n<COUNT(blocks); ++n) {
         WAVEHDR *h = &blocks[first];
         if (!(h->dwFlags & WHDR_DONE)) break;
@@ -191,6 +207,28 @@ int ow_capture(int stop, uint8_t *out, size_t cap) {
     if (stop) { trace_stage("audio.ms",audio_ms()); stop_capture(); }
     else if (GetTickCount64() - last_frame > 4000) return -1;
     return (int)bytes;
+}
+
+void standby_tick(BOOL enabled) {
+    static ULONGLONG retry;
+    if (!enabled || !extras.preroll || !*config.url) { if (ready) standby_close(); return; }
+    if (mic && !ready) return;
+    if (!ready && GetTickCount64()>=retry) {
+        ready=start_device(selected_device);
+        if (!ready) retry=GetTickCount64()+10000;
+    }
+    if (!ready) return;
+    BYTE block[sizeof frames];
+    int n=ow_capture(0,block,sizeof block);
+    if (n<0) { standby_close(); retry=GetTickCount64()+10000; }
+    else if (n) {
+        size_t add=min((size_t)n,sizeof warm);
+        size_t keep=min(warm_len,sizeof warm-add);
+        memmove(warm,warm+warm_len-keep,keep);
+        memcpy(warm+keep,block+n-add,add);
+        warm_len=keep+add;
+    }
+    SecureZeroMemory(block,sizeof block);
 }
 
 void ow_abort(void) {
@@ -281,7 +319,8 @@ BOOL can_replace_selection(void) {
 void note_draft(void) { if (!draft) draft=audio_ms(); }
 DWORD first_draft(void) { return active?active->first:draft; }
 int failed_count(void) { return failures; }
-HWND result_window(void) { return active?active->window:NULL; }
+HWND result_window(void) { return active?active->window:target_window; }
+HWND result_focus(void) { return active?active->focus:target_focus; }
 BOOL has_pending(void) { return waiting && !active; }
 DWORD result_duration(void) { return active?(DWORD)(active->size/32):audio_ms(); }
 

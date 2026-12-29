@@ -155,3 +155,27 @@ void reset_command(void);
 const WCHAR *command_source(void);
 BOOL can_replace_selection(void);
 BOOL queue_full(void);
+#define EXPAND 31
+#define MEETING 32
+#define IMPORT_URL 33
+#define UPDATES 34
+#define RESTORE_CLIP 35
+#define CLEAR_RECOVERED 36
+typedef struct {
+    DWORD preroll, recovery, learn, updates;
+    WCHAR prompts[4096];
+} Extras;
+extern Extras extras;
+void extras_init(void);
+void extras_show(HWND owner);
+BOOL custom_tone(const WCHAR *name,WCHAR *tone,size_t cap);
+void monitor_correction(HWND field,const WCHAR *inserted);
+void learn_tick(void);
+BOOL learn_exact(const WCHAR *before,const WCHAR *after);
+BOOL paste_native(HWND field,const WCHAR *value);
+BOOL is_terminal(HWND target);
+HWND result_focus(void);
+void standby_tick(BOOL enabled);
+void standby_close(void);
+BOOL warming(void);
+void reset_learning(void);
