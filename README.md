@@ -2,6 +2,8 @@
 
 **Windows x64 · Russian interface · Preview 0.2.1**
 
+[Download portable ZIP (unsigned)](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip) · [SHA-256](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip.sha256) · [Release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1)
+
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
 [Руководство на русском](README.ru.md) · [Privacy policy](PRIVACY.md) · [Code signing policy](#code-signing-policy) · [MIT](LICENSE)

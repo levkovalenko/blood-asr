@@ -4,7 +4,9 @@
 
 ## Где взять сборку
 
-Готовые версии появятся в [Releases](https://github.com/levkovalenko/blood-asr/releases). Для тестовой сборки войдите в GitHub, откройте [Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml?query=branch%3Amaster) и выберите успешный запуск ветки `master`. В разделе **Artifacts** скачайте `windows-x64-unsigned`. Внутри лежат архив приложения и его контрольная сумма SHA-256. Сборка 0.2.1 не подписана. [Политика подписи](README.md#code-signing-policy) и [конфиденциальность](PRIVACY.md).
+[Скачать для Windows x64 (ZIP, без подписи)](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip) · [SHA-256](https://github.com/levkovalenko/blood-asr/releases/download/v0.2.1/OpenWhisprLite-0.2.1-win-x64-unsigned.zip.sha256) · [Описание версии](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1)
+
+Для тестовой сборки войдите в GitHub, откройте [Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml?query=branch%3Amaster) и выберите успешный запуск ветки `master`. В разделе **Artifacts** скачайте `windows-x64-unsigned`. Внутри лежат архив приложения и его контрольная сумма SHA-256. Сборка 0.2.1 не подписана. [Политика подписи](README.md#code-signing-policy) и [конфиденциальность](PRIVACY.md).
 
 ## Первый запуск
 

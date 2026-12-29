@@ -157,3 +157,55 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ./*.zip ./*.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
             --title "OpenWhispr Lite $GITHUB_REF_NAME ($MODE)" --notes-file notes.md
+
+  # One-time approval for the initial unsigned public preview only.
+  initial-preview:
+    needs: [build, verify]
+    if: >-
+      !cancelled() && github.repository == 'levkovalenko/blood-asr' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      github.event.before == 'ba8a5a51cc68cab16b52c31c2f1a6f4afee35be6' &&
+      needs.build.result == 'success' && needs.verify.result == 'success' &&
+      needs.build.outputs.mode == 'unsigned' && needs.build.outputs.version == '0.2.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-x64-unsigned
+          path: dist
+      - name: Publish the verified unsigned preview and check public assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=OpenWhisprLite-0.2.1-win-x64-unsigned
+          zip="$base.zip"
+          (cd dist && sha256sum -c "$zip.sha256")
+          unzip -p "dist/$zip" "$base/OpenWhisprLite.exe" > "$RUNNER_TEMP/preview.exe"
+          echo "788d8145df7757910177646a29d2e9ebb8e4769543252f3c5ef33dedfc8f3d2a  $RUNNER_TEMP/preview.exe" | sha256sum -c -
+          gh release create v0.2.1 "dist/$zip" "dist/$zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false \
+            --title "OpenWhispr Lite v0.2.1 — без подписи (Windows x64)" \
+            --notes-file docs/releases/v0.2.1.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.2.1" > "$RUNNER_TEMP/release.json"
+          jq -e --arg zip "$zip" '
+            .prerelease and (.draft | not) and (.name | contains("без подписи")) and
+            ([.assets[] | select(.state=="uploaded") | .name] | sort == [$zip, ($zip + ".sha256")])
+          ' "$RUNNER_TEMP/release.json"
+          jq -r '.html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"
+          mkdir "$RUNNER_TEMP/download"
+          cd "$RUNNER_TEMP/download"
+          for file in "$zip" "$zip.sha256"; do
+            curl -fsSL --retry 5 --retry-all-errors \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v0.2.1/$file" -o "$file"
+            cmp "$GITHUB_WORKSPACE/dist/$file" "$file"
+          done
+          sha256sum -c "$zip.sha256"
