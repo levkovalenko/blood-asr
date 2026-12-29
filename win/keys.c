@@ -8,11 +8,11 @@ static BOOL choosing;
 static const WCHAR prefs[]=L"Software\\BloodASR";
 static UINT active_id;
 static WORD bound, candidate;
-static WORD extra[3];
-static UINT extra_id[3];
+static WORD extra[4];
+static UINT extra_id[4];
 static int purpose;
 static HHOOK side_hook;
-static const WCHAR *names[]={L"HoldKey",L"AlternateKey",L"PasteKey"};
+static const WCHAR *names[]={L"HoldKey",L"AlternateKey",L"PasteKey",L"EditKey"};
 static BOOL bind_extra(int slot,WORD key,BOOL persist);
 static WORD selected_key(void) { return purpose?extra[purpose-1]:current_key(); }
 int shortcut_action(WPARAM id) {
@@ -20,6 +20,7 @@ int shortcut_action(WPARAM id) {
     if (id==active_id || id==extra_id[1]) return 1;
     if (id==extra_id[0]) return HOLD_START;
     if (id==extra_id[2]) return PASTE_LAST;
+    if (id==extra_id[3]) return EDIT_SELECTION;
     return 0;
 }
 BOOL hold_pressed(void) {
@@ -27,7 +28,7 @@ BOOL hold_pressed(void) {
 }
 void release_extra(void) {
     if (side_hook) UnhookWindowsHookEx(side_hook);
-    for (int i=0;i<3;i++) if (extra_id[i]) UnregisterHotKey(receiver,(int)extra_id[i]);
+    for (int i=0;i<4;i++) if (extra_id[i]) UnregisterHotKey(receiver,(int)extra_id[i]);
 }
 static HHOOK modifier_hook;
 
@@ -135,7 +136,7 @@ void init_shortcut(HWND h) {
     DWORD key=DEFAULT_KEY,size=sizeof key;
     if (RegGetValue(HKEY_CURRENT_USER,prefs,L"DictationKey",RRF_RT_REG_DWORD,NULL,&key,&size)!=ERROR_SUCCESS) key=DEFAULT_KEY;
     bind_key((WORD)key,FALSE);
-    for (int i=0;i<3;i++) {
+    for (int i=0;i<4;i++) {
         size=sizeof key;
         if (RegGetValue(HKEY_CURRENT_USER,prefs,names[i],RRF_RT_REG_DWORD,NULL,&key,&size)==ERROR_SUCCESS)
             bind_extra(i,(WORD)key,FALSE);
@@ -191,7 +192,7 @@ static void show_candidate(HWND dlg,WORD value) {
     EnableWindow(GetDlgItem(dlg,413),purpose!=0);
     if (purpose) {
         SetDlgItemText(dlg,408,purpose==1?L"Удерживайте для записи. Одиночный Ctrl или Alt может мешать другим сочетаниям.":
-            purpose==2?L"Второе сочетание запускает и завершает диктовку.":L"Вставить последний результат в активное поле.");
+            purpose==2?L"Второе сочетание запускает и завершает диктовку.":purpose==3?L"Вставить последний результат в активное поле.":L"По этой клавише выделенный текст и голосовая команда отправляются в LLM.");
         return;
     }
     SetDlgItemText(dlg,408,!LOBYTE(value)?L"Быстро нажмите и отпустите. Сочетания с другими клавишами не запустят запись.":
@@ -203,7 +204,7 @@ static void show_candidate(HWND dlg,WORD value) {
 BOOL capture_registered(WPARAM id) {
     if (!picker || GetFocus()!=GetDlgItem(picker,406)) return FALSE;
     if (id==active_id) show_candidate(picker,bound);
-    else for (int i=0;i<3;i++) if (id==extra_id[i]) show_candidate(picker,extra[i]);
+    else for (int i=0;i<4;i++) if (id==extra_id[i]) show_candidate(picker,extra[i]);
     return TRUE;
 }
 
@@ -232,7 +233,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         style_dialog(dlg);
         SetWindowSubclass(GetDlgItem(dlg,406),capture,1,0);
         purpose=0;
-        const WCHAR *actions[]={L"Начать и закончить",L"Удерживать для записи",L"Второе сочетание",L"Повторить вставку"};
+        const WCHAR *actions[]={L"Начать и закончить",L"Удерживать для записи",L"Второе сочетание",L"Повторить вставку",L"Изменить выделение голосом"};
         for (size_t i=0;i<COUNT(actions);i++) SendDlgItemMessage(dlg,412,CB_ADDSTRING,0,(LPARAM)actions[i]);
         SendDlgItemMessage(dlg,412,CB_SETCURSEL,0,0);
         show_candidate(dlg,current_key());
@@ -242,7 +243,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (theme_dialog(msg,wp)) return theme_dialog(msg,wp);
     if (msg==WM_COMMAND && LOWORD(wp)==412 && HIWORD(wp)==CBN_SELCHANGE) {
         purpose=(int)SendDlgItemMessage(dlg,412,CB_GETCURSEL,0,0);
-        if (purpose<0 || purpose>3) purpose=0;
+        if (purpose<0 || purpose>4) purpose=0;
         show_candidate(dlg,selected_key());
         SetFocus(GetDlgItem(dlg,406));
         return TRUE;

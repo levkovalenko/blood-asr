@@ -82,6 +82,11 @@ class Server(BaseHTTPRequestHandler):
         if self.path=="/v1/chat/completions":
             req=json.loads(body)
             assert req["model"]=="test-editor"
+            if len(req["messages"])==3:
+                assert "initial selection" in req["messages"][1]["content"]
+                assert "uppercase" in req["messages"][2]["content"]
+                self.send_json({"choices":[{"message":{"content":"INITIAL SELECTION"},"finish_reason":"stop"}]})
+                return
             assert req["messages"][1]["content"]=="Проверка связи."
             self.send_json({"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]})
             return
@@ -154,6 +159,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         send(ctrl(dlg,308),241,1,0)
         post(ctrl(dlg,310),245,0,0)
         wait("LLM test POST",lambda:txt(ctrl(dlg,410)).startswith("LLM отвечает"))
+        send(ctrl(dlg,306),241,0,0)
         post(ctrl(dlg,1),245,0,0)
         wait("Save settings",lambda:not visible(dlg))
         assert not visible(panel)
@@ -243,6 +249,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             set_key((120,),"F9",1)
             set_key((121,),"F10",2)
             set_key((118,),"F7",3)
+            set_key((117,),"F6",4)
         print("Memory dashboard working set and peak MiB",process_stats(client),flush=True)
         post(home,16,0,0)
         wait("close to tray",lambda:not visible(home))
@@ -320,6 +327,21 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                     while txt(field)!=expected and time.monotonic()<deadline: time.sleep(.02)
                     assert txt(field)==expected,(i,ascii(txt(field)[-50:]),ascii(txt(ctrl(home,610))),len(scenario))
                 print("PASS: 100 consecutive PTT recordings through HTTP to the editor",process_stats(client),flush=True)
+                post(panel,0x8000+21,5,0)
+                dlg=wait("open LLM settings",lambda:find("#32770","BloodASR    /    Настройки"))
+                send(ctrl(dlg,306),241,1,0)
+                post(ctrl(dlg,1),245,0,0)
+                wait("enable LLM",lambda:not visible(dlg))
+                focus(field)
+                sample=c.create_unicode_buffer("initial selection")
+                send(field,12,0,c.addressof(sample))
+                send(field,0xb1,0,-1)
+                scenario.append("uppercase")
+                chord(117)
+                wait("voice edit starts with selected text",lambda:txt(ctrl(home,610))=="Завершить")
+                time.sleep(.42)
+                chord(117)
+                wait("voice edit replaces selection",lambda:txt(field)=="INITIAL SELECTION")
         finally:
             target.terminate()
             target.wait()

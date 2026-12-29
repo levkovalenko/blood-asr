@@ -436,7 +436,7 @@ void ow_status(int mode,const char *text,size_t len) {
         has_preview=FALSE;
         recorded_text=FALSE;
         ZeroMemory(levels,sizeof levels);
-        swprintf(caption,COUNT(caption),L"Запись   ·   %.95ls",shortcut_label);
+        swprintf(caption,COUNT(caption),voice_command()?L"Скажите, как изменить выделение":L"Запись   ·   %.95ls",shortcut_label);
         wcscpy(words_live,config.enabled?L"Говорите. Первый текст появится после ответа ASR.":L"Превью выключено. Текст появится после записи.");
     } else if (mode==5) {
         note_draft();
@@ -595,6 +595,7 @@ int ow_next(int next_phase) {
         behind=next_phase==1;
         return 14;
     }
+    if (next_phase!=1) reset_command();
     if (phase != next_phase) {
         if (!phase) {
             if (!file_active()) RegisterHotKey(window, 2, MOD_NOREPEAT, VK_ESCAPE);
@@ -620,7 +621,7 @@ int ow_next(int next_phase) {
                 select_target();
                 return PASTE_LAST;
             }
-            if (key_action==1 || key_action==HOLD_START ||
+            if (key_action==1 || key_action==HOLD_START || key_action==EDIT_SELECTION ||
                 (msg.message == ACTION && msg.wParam == 1)) {
                 if (key_action==HOLD_START && phase==1) continue;
                 if (key_action==1 && last_toggle && (DWORD)(msg.time-last_toggle)<220) continue;
@@ -639,7 +640,14 @@ int ow_next(int next_phase) {
                     continue;
                 }
                 if (file_active()) continue;
-                if (phase==1) select_target();
+                if (phase!=1) {
+                    reset_command();
+                    if (key_action==EDIT_SELECTION && (phase || !editor.enabled || !prepare_command())) {
+                        const char help[]="Нужны включённая LLM и выделение до 6000 символов в совместимом редакторе.";
+                        ow_status(3,help,sizeof help-1);
+                        continue;
+                    }
+                } else if (!voice_command()) select_target();
                 return 1;
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
@@ -676,6 +684,7 @@ int ow_next(int next_phase) {
                 return (int)msg.wParam;
             }
             if (msg.message == WM_TIMER && msg.wParam == POLL) {
+                if (phase==1 && voice_command() && audio_ms()>=55000) return 1;
                 if (holding && phase==1 && !hold_pressed()) {
                     holding=FALSE;
                     select_target();
@@ -724,11 +733,12 @@ int ow_deliver(const char *text,size_t len,int copy) {
     int n;
     WCHAR *value=wide(text,len,&n);
     if (!value) return 0;
+    BOOL validated=copy!=0 || can_replace_selection();
     int result=copy_text(value,n);
     if (copy!=1) {
         DWORD sequence=GetClipboardSequenceNumber();
         if (!behind) { keep_tail(value); recorded_text=TRUE; }
-        if (result && (copy==2 || (config.options&INSERT_TEXT)) && same_target()) {
+        if (validated && result && (copy==2 || (config.options&INSERT_TEXT)) && same_target()) {
             // Wait briefly for the stop shortcut to be released. Never paste over
             // an unrelated clipboard item or into a newly focused window.
             for (int i=0;i<25 && modifiers_held();i++) Sleep(10);

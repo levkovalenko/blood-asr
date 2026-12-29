@@ -401,7 +401,7 @@ BOOL edit_settings(void) {
 int ow_preview(void) { return config.enabled && !(config.options & QUIET_MODE); }
 
 uint64_t ow_option(int which, char *out, size_t cap) {
-    const WCHAR *value = which==7?(export_format()==4?L"speakers":L""):which==5?instructions_for(result_window()):which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
+    const WCHAR *value = which==6?command_source():which==7?(export_format()==4?L"speakers":L""):which==5?instructions_for(result_window()):which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
         which == 1 ? config.language : (*config.url ? config.model : L"");
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, out, (int)cap, NULL, NULL);
     return n > 0 ? (uint64_t)n - 1 : 0;

@@ -63,15 +63,15 @@ static void checkpoint(void) {
 typedef struct { uint8_t *pcm; int bytes,slot; } Ahead;
 static Ahead ahead[2];
 static int loaded,claim,terminal;
-static BOOL eof;
-BOOL prefetch_ready(void) { return source && !eof && loaded<parallelism()-1 && decoder_ready(source); }
+static BOOL decoder_finished;
+BOOL prefetch_ready(void) { return source && !decoder_finished && loaded<parallelism()-1 && decoder_ready(source); }
 int claim_prefetch(void) { int id=claim; claim=0; return id; }
 int ow_prefetch(uint8_t *buf,size_t cap) {
     if (!prefetch_ready() || cap<BLOCK_BYTES) return 0;
     uint8_t *copy=malloc(BLOCK_BYTES);
     if (!copy) return 0;
     int n=decoder_read(source,buf,cap,&duration);
-    if (n<=0) { eof=TRUE; terminal=n; free(copy); return 0; }
+    if (n<=0) { decoder_finished=TRUE; terminal=n; free(copy); return 0; }
     memcpy(copy,buf,n);
     int slot=loaded && ahead[0].slot==3?4:3;
     ahead[loaded++]=(Ahead){copy,n,slot};
@@ -81,12 +81,12 @@ int ow_prefetch(uint8_t *buf,size_t cap) {
 int ow_prefetch_slot(void) { return loaded?ahead[loaded-1].slot:0; }
 static void clear_ahead(void) {
     for (int i=0;i<loaded;i++) free(ahead[i].pcm);
-    loaded=claim=terminal=0; eof=FALSE;
+    loaded=claim=terminal=0; decoder_finished=FALSE;
     cancel_ahead();
 }
 
 BOOL file_active(void) { return source != NULL; }
-BOOL file_ready(void) { return loaded || eof || decoder_ready(source); }
+BOOL file_ready(void) { return loaded || decoder_finished || decoder_ready(source); }
 BOOL file_message(MSG *msg) { return panel && IsDialogMessage(panel, msg); }
 
 static void append_log(const WCHAR *line) {
@@ -218,7 +218,7 @@ int ow_read_file(uint8_t *buf, size_t cap) {
         free(a.pcm);
         claim=a.slot;
         ahead[0]=ahead[1]; loaded--;
-    } else if (eof) return terminal;
+    } else if (decoder_finished) return terminal;
     else {
         count=decoder_read(source,buf,cap,&duration);
         if (count>0 && parallelism()>1) decoder_resume(source);

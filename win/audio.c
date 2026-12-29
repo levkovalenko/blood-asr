@@ -133,7 +133,7 @@ error:
 }
 
 int ow_start(void) {
-    select_target();
+    if (!voice_command()) select_target();
     int ok=start_device(selected_device);
     trace_stage("mic.winmm",capture_error);
     return ok;
@@ -184,15 +184,63 @@ void ow_abort(void) {
     cancel_requests();
 }
 
+static WCHAR *selection;
+static void forget(WCHAR *s) {
+    if (s) { SecureZeroMemory(s,wcslen(s)*sizeof(WCHAR)); free(s); }
+}
+void reset_command(void) { forget(selection); selection=NULL; }
+BOOL voice_command(void) { return selection!=NULL; }
+
+// Explicit command hotkey only. Require a fresh copy from the focused process.
+// Never send old clipboard content when the selection is empty or unsupported.
+static WCHAR *selected_text(HWND h,HWND focus) {
+    if (!focus || h!=GetForegroundWindow() || focus!=focused(h)) return NULL;
+    DWORD pid=0;
+    GetWindowThreadProcessId(focus,&pid);
+    if (!pid || pid==GetCurrentProcessId()) return NULL;
+    DWORD seq=GetClipboardSequenceNumber();
+    DWORD_PTR ignored=0;
+    if (!SendMessageTimeout(focus,WM_COPY,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&ignored)) return NULL;
+    if (seq==GetClipboardSequenceNumber() || !OpenClipboard(NULL)) return NULL;
+    DWORD owner=0;
+    GetWindowThreadProcessId(GetClipboardOwner(),&owner);
+    HANDLE data=owner==pid?GetClipboardData(CF_UNICODETEXT):NULL;
+    size_t max_chars=data?GlobalSize(data)/sizeof(WCHAR):0;
+    const WCHAR *value=data?GlobalLock(data):NULL;
+    WCHAR *copy=NULL;
+    if (value) {
+        size_t n=wcsnlen(value,min(max_chars,(size_t)6001));
+        if (n>0 && n<=6000 && n<max_chars) copy=_wcsdup(value);
+        GlobalUnlock(data);
+    }
+    CloseClipboard();
+    return copy;
+}
+BOOL prepare_command(void) {
+    reset_command();
+    select_target();
+    selection=selected_text(target_window,target_focus);
+    return selection!=NULL;
+}
+
 typedef struct Clip {
     struct Clip *next;
     HWND window,focus;
     size_t size;
     DWORD first;
+    WCHAR *selection;
     BYTE pcm[];
 } Clip;
 static Clip *waiting, *tail, *active, *failed;
 static int failures;
+const WCHAR *command_source(void) { return active && active->selection?active->selection:L""; }
+BOOL can_replace_selection(void) {
+    if (!active || !active->selection) return TRUE;
+    WCHAR *current=selected_text(active->window,active->focus);
+    BOOL ok=current && !wcscmp(current,active->selection);
+    forget(current);
+    return ok;
+}
 void note_draft(void) { if (!draft) draft=audio_ms(); }
 DWORD first_draft(void) { return active?active->first:draft; }
 int failed_count(void) { return failures; }
@@ -215,7 +263,7 @@ static void push(Clip *item) {
     tail=item;
 }
 static void erase(Clip *item) {
-    if (item) { SecureZeroMemory(item,sizeof *item+item->size); free(item); }
+    if (item) { forget(item->selection); SecureZeroMemory(item,sizeof *item+item->size); free(item); }
 }
 int ow_enqueue(const uint8_t *pcm,size_t len) {
     if (!len || len>64u*PCM_SECOND) return -1;
@@ -227,6 +275,7 @@ int ow_enqueue(const uint8_t *pcm,size_t len) {
     item->focus=target_focus;
     item->size=n;
     item->first=draft;
+    item->selection=selection; selection=NULL;
     memcpy(item->pcm,pcm,n);
     push(item);
     return (int)n;
@@ -269,6 +318,7 @@ void discard_failed(void) {
     failures=0;
 }
 void shutdown_queue(void) {
+    reset_command();
     discard_failed();
     erase(active);
     active=NULL;
