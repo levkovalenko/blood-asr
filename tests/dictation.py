@@ -98,6 +98,10 @@ class Server(BaseHTTPRequestHandler):
                 assert "uppercase" in req["messages"][2]["content"]
                 self.send_json({"choices":[{"message":{"content":"INITIAL SELECTION"},"finish_reason":"stop"}]})
                 return
+            if req["messages"][1]["content"].strip()=="проверим результат":
+                time.sleep(.6)
+                self.send_json({"choices":[{"message":{"content":"Проверим результат."},"finish_reason":"stop"}]})
+                return
             assert req["messages"][1]["content"]=="Проверка связи."
             self.send_json({"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]})
             return
@@ -147,11 +151,17 @@ class Server(BaseHTTPRequestHandler):
             return
         assert len(pcm)>=(40000 if name=="preview.wav" else 64000) and any(pcm)
         print("WinHTTP received",name,len(pcm),flush=True)
-        if name=="preview.wav":
+        if name=="preview.wav" and human_pcm:
+            with decoder_lock:
+                partial=np.frombuffer(pcm,dtype=np.int16).astype(np.float32)/32768
+                text="".join(s.text for s in whisper.transcribe(partial)).strip()
+            print("Whisper preview:",ascii(text),flush=True)
+        elif name=="preview.wav":
             text="Промежуточный текст"
         elif whisper:
             samples=np.frombuffer(pcm,dtype=np.int16).astype(np.float32)/32768
-            text="".join(s.text for s in whisper.transcribe(samples)).strip()
+            with decoder_lock:
+                text="".join(s.text for s in whisper.transcribe(samples)).strip()
             print("Whisper result:",text,flush=True)
             if human_pcm:
                 assert "country" in text.lower() and "ask" in text.lower(),text
@@ -165,6 +175,7 @@ class Server(BaseHTTPRequestHandler):
 
 whisper=None
 human_pcm=None
+decoder_lock=threading.Lock()
 if Path("ggml-tiny.en.bin").exists():
     import numpy as np
     from pywhispercpp.model import Model
@@ -324,7 +335,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             shortcut()
             wait("real shortcut shows recording overlay",lambda:visible(panel),3)
             assert txt(ctrl(home,610))=="Завершить"
-            wait("preview request",lambda:calls and calls[0][0]=="preview.wav",5)
+            wait("preview request",lambda:calls and calls[0][0]=="preview.wav",15 if human_pcm else 5)
             time.sleep(len(human_pcm)/32000 if human_pcm else 2.1)
             assert visible(panel)
             assert foreground()==field
@@ -335,6 +346,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             result=next(t for n,t in calls if n=="recording.wav")
             wait("final text pasted at cursor",lambda:txt(field)==result)
             if human_pcm:
+                assert any(n=="preview.wav" and t.strip() for n,t in calls)
                 print("PASS: human utterance recognized and pasted in separate editor",flush=True)
             wait("history result",lambda:send(ctrl(home,614),0x18b,0,0)>0)
             log=(Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log").read_text("ascii")
@@ -400,6 +412,15 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 focus(field)
                 wait("focus external editor",lambda:foreground()==field)
                 time.sleep(.15)
+                scenario.append("проверим результат")
+                start_hold()
+                time.sleep(.4)
+                stop_hold()
+                diag=Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log"
+                wait("LLM processing remains visible",lambda:visible(panel) and "asr.http=200" in diag.read_text("ascii"))
+                assert foreground()==field
+                wait("Russian correction received and inserted",lambda:txt(field).endswith("Проверим результат."))
+                assert "llm.http=200" in diag.read_text("ascii")
                 sample=c.create_unicode_buffer("outside initial selection outside")
                 send(field,12,0,c.addressof(sample))
                 send(field,0xb1,8,25)

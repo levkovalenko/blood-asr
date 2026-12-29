@@ -212,6 +212,10 @@ static void position_panel(HWND h) {
     BOOL compact=position.compact && tone<=2;
     UINT dx=96,dy=96;
     if (FAILED(GetDpiForMonitor(display,MDT_EFFECTIVE_DPI,&dx,&dy))) dx=GetDpiForSystem();
+#ifdef BLOOD_NETWORK_FIXTURE
+    extern UINT fixture_dpi;
+    if (fixture_dpi) dx=fixture_dpi;
+#endif
     panel_dpi=dx;
     int width=min(px(compact?444:512,dx),work.right-work.left-px(20,dx)),height=px(compact?54:162,dx);
     if (pos.x==INT_MIN) {
@@ -307,7 +311,7 @@ static void paint_overlay(HWND h) {
         draw_box(mem,(RECT){18,126,r.right-18,127},RGB(62,50,64),0);
         const WCHAR *hint=tone==1?(paused?L"Звук на паузе":no_signal?L"Проверьте микрофон":
             voice_command()?L"Голосовая правка":shortcut_action(recording_id)==HOLD_START?L"Отпустите клавишу для отправки":
-            has_preview?L"Черновик":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":L"Жду ответ сервера"):
+            has_preview?L"Черновик":!config.enabled?L"Превью выключено":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":L"Жду ответ сервера"):
             tone==3?L"Проверьте запись":L"BloodASR";
         draw_label(mem,detailfont,hint,(RECT){20,128,r.right-186,159},muted,line);
         if (tone<=2) {
@@ -318,29 +322,12 @@ static void paint_overlay(HWND h) {
                 int x=left+j*54;
                 COLORREF ink=j==current?accent:j<current?RGB(120,226,194):RGB(154,141,159);
                 draw_box(mem,(RECT){x,141,x+6,147},ink,3);
-                draw_label(mem,detailfont,j==2 && !editor.enabled?L"Текст":stage[j],(RECT){x+10,128,x+54,159},ink,line);
+                draw_label(mem,detailfont,j==2 && !editor.enabled && !llm?L"Текст":stage[j],(RECT){x+10,128,x+54,159},ink,line);
             }
         }
         RECT body={20,56,r.right-20,122};
-        const WCHAR *s=words_live;
-        HGDIOBJ prev=SelectObject(mem,font);
-        size_t left=0,right=wcslen(s);
-        while (left<right) {
-            size_t mid=(left+right)/2;
-            RECT test=body;
-            DrawText(mem,s+mid,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
-            if (test.bottom<=body.bottom && test.right<=body.right) right=mid;
-            else left=mid+1;
-        }
-        if (left) {
-            size_t skip=0;
-            while (skip<16 && s[left+skip] && s[left+skip]!=L' ') skip++;
-            if (skip<16 && s[left+skip]) left+=skip+1;
-        }
-        s+=left;
-        if (IS_LOW_SURROGATE(*s)) s++;
-        draw_label(mem,font,s,body,white,DT_WORDBREAK|DT_END_ELLIPSIS);
-        SelectObject(mem,prev);
+        if (!smooth_text(mem,font,words_live,body,white,DT_WORDBREAK|0x80000000u))
+            draw_label(mem,font,words_live,body,white,DT_WORDBREAK|DT_END_ELLIPSIS);
         overlay_dirty=FALSE;
     }
     RestoreDC(mem,saved);
@@ -506,7 +493,7 @@ void ow_status(int mode,const char *text,size_t len) {
         mode=1;
     } else if (mode==7) {
         swprintf(caption,COUNT(caption),L"%.180ls",msg);
-        if (!has_preview) wcscpy(words_live,L"Запись продолжается…");
+        if (!has_preview) keep_tail(msg);
         mode=1;
     } else {
         swprintf(caption,COUNT(caption),L"%.230ls",msg);

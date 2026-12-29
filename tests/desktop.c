@@ -4,6 +4,7 @@
 #include <stdio.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d: %s (%lu)\n",__LINE__,#x,GetLastError()); exit(1); } } while(0)
 
+UINT fixture_dpi;
 static void pump(void) {
     for (int i=0;i<20;i++) {
         MSG m;
@@ -164,10 +165,30 @@ int main(int argc, char **argv) {
     status(5,"Договорились, что завтра проверим обновлённую версию распознавания речи и сравним результаты.");
     snapshot(overlay,"recording.bmp");
     status(2,"ASR · распознаю полную запись…");
+    snapshot(overlay,"recognizing.bmp");
+    status(4,"Готово");
+    for (UINT dpi=120;dpi<=192;dpi+=dpi==120?24:48) {
+        fixture_dpi=dpi;
+        status(8,"Открываю микрофон");
+        status(1,"Говорите");
+        status(5,"Мы собираемся проверить распознавание в браузере и редакторе и посмотреть, остаётся ли самое последнее произнесённое слово в окне. Конец фразы.");
+        RECT panel; GetClientRect(overlay,&panel);
+        CHECK(panel.bottom==MulDiv(162,dpi,96));
+        if (dpi==144) snapshot(overlay,"large-panel.bmp");
+        CHECK(SendMessage(overlay,WM_MOUSEACTIVATE,0,0)==MA_NOACTIVATE);
+        status(4,"Готово");
+    }
+    fixture_dpi=0;
+    status(8,"Открываю микрофон");
+    status(1,"Говорите");
+    puts("PASS: overlay 125/150/200 percent layout and non-activation");
+    editor.enabled=TRUE;
+    status(2,"ASR · распознаю полную запись…");
     CHECK(IsWindowVisible(overlay));
     status(6,"Сначала распознаём речь, потом проверяем пунктуацию.");
     status(2,"LLM · корректирую текст…");
     snapshot(overlay,"correcting.bmp");
+    editor.enabled=FALSE;
     status(4,"Готово");
     config.options |= QUIET_MODE;
     status(1,"Говорите");

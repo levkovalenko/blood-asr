@@ -61,6 +61,25 @@ extern "C" BOOL smooth_text(HDC dc,HFONT font,const WCHAR *text,RECT r,COLORREF 
     if (flags&DT_VCENTER) fmt.SetLineAlignment(StringAlignmentCenter);
     if (flags&DT_END_ELLIPSIS) fmt.SetTrimming(StringTrimmingEllipsisCharacter);
     SolidBrush brush(ink(color));
+    if (flags&0x80000000u) {
+        // A live draft follows the last spoken word. Measure in the same font,
+        // resolution and line layout used for the paint, including at 150% DPI.
+        fmt.SetTrimming(StringTrimmingNone);
+        INT end=lstrlenW(text),lo=0,hi=end;
+        while (lo<hi) {
+            INT mid=(hi+lo)/2,fit=0,lines=0;
+            RectF measured;
+            if (g.MeasureString(text+mid,end-mid,&f,canvas.rect,&fmt,&measured,&fit,&lines)!=Ok) return FALSE;
+            if (fit==end-mid) hi=mid; else lo=mid+1;
+        }
+        if (lo>0 && lo<end) {
+            int boundary=lo;
+            while (boundary<end && boundary-lo<16 && text[boundary-1]!=L' ') boundary++;
+            if (boundary<end && boundary-lo<16) lo=boundary;
+            if (IS_LOW_SURROGATE(text[lo])) lo++;
+            text+=lo;
+        }
+    }
     return g.DrawString(text,-1,&f,canvas.rect,&fmt,&brush)==Ok;
 }
 extern "C" BOOL smooth_box(HDC dc,RECT r,COLORREF color,int radius) {
