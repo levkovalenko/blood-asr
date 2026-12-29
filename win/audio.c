@@ -205,13 +205,35 @@ static void forget(WCHAR *s) {
 void reset_command(void) { forget(selection); selection=NULL; }
 BOOL voice_command(void) { return selection!=NULL; }
 
-// Explicit command hotkey only. Require a fresh copy from the focused process.
+// An explicit command may address a classic Edit control directly. Read just
+// through the end of the range, recheck the same selection, discard the prefix
+// and never touch an existing clipboard to obtain this text.
+static WCHAR *edit_range(HWND h) {
+    DWORD_PTR range=0,after=0,copied=0,password=0;
+    UINT flags=SMTO_ABORTIFHUNG|SMTO_BLOCK;
+    if ((GetWindowLongPtr(h,GWL_STYLE)&(ES_PASSWORD|ES_READONLY)) ||
+        !SendMessageTimeout(h,EM_GETPASSWORDCHAR,0,0,flags,250,&password) || password ||
+        !SendMessageTimeout(h,EM_GETSEL,0,0,flags,250,&range)) return NULL;
+    size_t from=LOWORD(range),to=HIWORD(range);
+    if (from>=to || to-from>6000) return NULL;
+    WCHAR *scratch=calloc(to+1,sizeof(WCHAR)),*value=NULL;
+    if (!scratch) return NULL;
+    if (SendMessageTimeout(h,WM_GETTEXT,(WPARAM)(to+1),(LPARAM)scratch,flags,250,&copied) &&
+        copied==to && SendMessageTimeout(h,EM_GETSEL,0,0,flags,250,&after) && range==after &&
+        wcsnlen(scratch,to+1)==to) value=_wcsdup(scratch+from);
+    SecureZeroMemory(scratch,(to+1)*sizeof(WCHAR));
+    free(scratch);
+    return value;
+}
+// For other compatible editors require a fresh copy from the focused process.
 // Never send old clipboard content when the selection is empty or unsupported.
 static WCHAR *selected_text(HWND h,HWND focus) {
     if (!focus || h!=GetForegroundWindow() || focus!=focused(h)) return NULL;
     DWORD pid=0;
     GetWindowThreadProcessId(focus,&pid);
     if (!pid || pid==GetCurrentProcessId()) return NULL;
+    WCHAR cls[32];
+    if (GetClassName(focus,cls,COUNT(cls)) && !_wcsicmp(cls,L"Edit")) return edit_range(focus);
     DWORD seq=GetClipboardSequenceNumber();
     DWORD_PTR ignored=0;
     if (!SendMessageTimeout(focus,WM_COPY,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&ignored)) return NULL;

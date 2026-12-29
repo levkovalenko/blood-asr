@@ -112,6 +112,7 @@ cleanup:
 }
 
 static INT_PTR CALLBACK procedure(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
+    if (msg==WM_NOTIFY && style_check(dlg,lp)) return TRUE;
     if (msg==WM_INITDIALOG) {
         style_dialog(dlg);
         const WCHAR *fmt[]={L"Текст   ·   TXT",L"Markdown   ·   MD",L"Субтитры   ·   SRT",L"Субтитры   ·   VTT",L"Спикеры   ·   TXT"};

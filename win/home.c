@@ -142,6 +142,43 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     SelectObject(dc,old); DeleteObject(image); DeleteDC(dc);
 }
 
+// Keep native focus, accessible name, checkbox state and keyboard behaviour.
+// A themed Button normally paints its label black even on a dark dialog.
+BOOL style_check(HWND dlg, LPARAM lp) {
+    NMCUSTOMDRAW *cd=(NMCUSTOMDRAW *)lp;
+    if (!cd || cd->hdr.code!=NM_CUSTOMDRAW || cd->dwDrawStage!=CDDS_PREPAINT) return FALSE;
+    HWND h=cd->hdr.hwndFrom;
+    WCHAR cls[20];
+    if (!GetClassName(h,cls,COUNT(cls)) || _wcsicmp(cls,L"Button") ||
+        (GetWindowLongPtr(h,GWL_STYLE)&BS_TYPEMASK)!=BS_AUTOCHECKBOX) return FALSE;
+    HDC dc=cd->hdc;
+    int saved=SaveDC(dc);
+    RECT r=cd->rc;
+    WCHAR caption[128];
+    GetWindowText(h,caption,COUNT(caption));
+    int a=min(16,r.bottom-r.top-2),x=r.left+1,y=(r.top+r.bottom-a)/2;
+    BOOL checked=SendMessage(h,BM_GETCHECK,0,0)==BST_CHECKED;
+    BOOL enabled=IsWindowEnabled(h);
+    draw_box(dc,r,PAPER,0);
+    COLORREF border=enabled && (checked || (cd->uItemState&CDIS_HOT))?RED:SUB;
+    box(dc,x,y,a,a,border,4);
+    if (checked) {
+        HPEN pen=CreatePen(PS_SOLID,2,RGB(255,255,255));
+        HGDIOBJ old=SelectObject(dc,pen);
+        MoveToEx(dc,x+a/5,y+a/2,NULL);
+        LineTo(dc,x+2*a/5,y+3*a/4);
+        LineTo(dc,x+4*a/5,y+a/4);
+        SelectObject(dc,old);
+        DeleteObject(pen);
+    } else box(dc,x+1,y+1,a-2,a-2,PAPER,3);
+    r.left=x+a+7;
+    draw_label(dc,(HFONT)SendMessage(h,WM_GETFONT,0,0),caption,r,enabled?INK:SUB,ONE);
+    if (GetFocus()==h && !(SendMessage(h,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)) DrawFocusRect(dc,&r);
+    RestoreDC(dc,saved);
+    SetWindowLongPtr(dlg,DWLP_MSGRESULT,CDRF_SKIPDEFAULT);
+    return TRUE;
+}
+
 void style_dialog(HWND dlg) {
     fonts();
     set_dialog_icons(dlg);
@@ -499,7 +536,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         case FILTER: if (HIWORD(wp)==EN_CHANGE) SetTimer(h,7,160,NULL); break;
         case CLEAR:
             if (viewer) DestroyWindow(viewer);
-            if (entry_count && MessageBox(h,L"Удалить всю историю и статистику? Сохранённые TXT останутся на диске.",
+            if (entry_count && MessageBox(h,L"Удалить всю историю и статистику? Сохранённые файлы останутся на диске.",
                 TITLE,MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES) {
                 while (entry_count && history_remove(entry_count-1)) {}
                 if (entry_count) MessageBox(h,L"Часть записей не удалось удалить.",TITLE,MB_ICONWARNING);

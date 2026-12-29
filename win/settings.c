@@ -337,6 +337,7 @@ static void fill_profile(HWND dlg) {
 
 static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     (void)l;
+    if (msg==WM_NOTIFY && style_check(dlg,l)) return TRUE;
     if (msg == WM_INITDIALOG) {
         style_dialog(dlg);
         list_microphones(dlg);

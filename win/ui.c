@@ -648,7 +648,10 @@ int ow_next(int next_phase) {
                 if (file_active()) continue;
                 if (phase!=1) {
                     reset_command();
+                    if (key_action==EDIT_SELECTION)
+                        trace_stage("edit.ready",phase?2:editor.enabled?1:0);
                     if (key_action==EDIT_SELECTION && (phase || !editor.enabled || !prepare_command())) {
+                        trace_stage("edit.unavailable",1);
                         const char help[]="Нужны включённая LLM и выделение до 6000 символов в совместимом редакторе.";
                         ow_status(3,help,sizeof help-1);
                         continue;

@@ -86,6 +86,7 @@ void draw_box(HDC dc, RECT r, COLORREF color, int radius);
 void draw_label(HDC dc, HFONT font, const WCHAR *label, RECT r, COLORREF color, UINT flags);
 HFONT make_font(int height, int weight);
 void style_dialog(HWND dlg);
+BOOL style_check(HWND dlg, LPARAM lp);
 BOOL home_message(MSG *msg);
 void choose_key(HWND parent);
 void init_shortcut(HWND window);

@@ -48,6 +48,8 @@ def wait(label,fn,timeout=8):
         time.sleep(.05)
     print("Foreground:",ascii(txt(foreground())),"Recorder:",ascii(txt(ctrl(home,610))),flush=True)
     print("Details:",ascii(txt(ctrl(foreground(),410))),ascii(txt(ctrl(foreground(),503))),flush=True)
+    info=Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"dictation.log"
+    if info.exists(): print(info.read_text("ascii")[-480:],flush=True)
     raise RuntimeError("timeout at "+label)
 def chord(*keys):
     for k in keys:
@@ -91,7 +93,7 @@ class Server(BaseHTTPRequestHandler):
             req=json.loads(body)
             assert req["model"]=="test-editor"
             if len(req["messages"])==3:
-                assert "initial selection" in req["messages"][1]["content"]
+                assert "initial selection" in req["messages"][1]["content"] and "outside" not in body.decode()
                 assert "uppercase" in req["messages"][2]["content"]
                 self.send_json({"choices":[{"message":{"content":"INITIAL SELECTION"},"finish_reason":"stop"}]})
                 return
@@ -350,15 +352,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 post(ctrl(dlg,1),245,0,0)
                 wait("enable LLM",lambda:not visible(dlg))
                 focus(field)
-                sample=c.create_unicode_buffer("initial selection")
+                wait("focus external editor",lambda:foreground()==field)
+                time.sleep(.15)
+                sample=c.create_unicode_buffer("outside initial selection outside")
                 send(field,12,0,c.addressof(sample))
-                send(field,0xb1,0,-1)
+                send(field,0xb1,8,25)
+                assert send(field,0xb0,0,0)==(25<<16)+8
                 scenario.append("uppercase")
                 chord(117)
                 wait("voice edit starts with selected text",lambda:txt(ctrl(home,610))=="Завершить")
                 time.sleep(.42)
                 chord(117)
-                wait("voice edit replaces selection",lambda:txt(field)=="INITIAL SELECTION")
+                wait("voice edit replaces selection",lambda:txt(field)=="outside INITIAL SELECTION outside")
                 post(panel,0x8000+21,5,0)
                 dlg=wait("file settings",lambda:dialog("BloodASR    /    Настройки"))
                 send(ctrl(dlg,306),241,0,0)
