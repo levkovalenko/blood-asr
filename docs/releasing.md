@@ -5,7 +5,7 @@
 1. Review the source and GitHub Actions changes. Check the version in `package.blood`, the user guides and the signing disclosure. Use a clean commit on the default branch. Keep `SIGNPATH_ENABLED` unset for an unsigned preview.
 2. Run `bash scripts/ci.sh` on Linux. For offline toolchain reuse, pass an absolute path to a directory containing the pinned archives named `blood.tgz` and `llvm.tar.xz`. Their hashes are always checked.
 3. A pull request or push to `master` runs Linux tests and Windows metadata and launch tests. For unsigned builds the Windows worker uses Inno Setup 6 to build a per-user installer and checks the wizard, installation, shortcut, installed client and removal. Test the unsigned build on a clean Windows x64 machine with dummy credentials and a test endpoint. Verify microphone start, stop and cancel, the ASR preview, LLM failure, focus changes, files over five minutes, quiet mode, startup and removal. Record working set if reporting memory usage.
-4. After review, push the matching tag, for example `v0.2.3`. The workflow prepares a draft prerelease with a portable ZIP, an installer for unsigned previews and SHA-256 files. A tag itself is public. Artifacts from public CI runs may also be downloadable.
+4. After review, push the matching tag, for example `v0.2.3`. The workflow prepares a draft prerelease with one downloadable file and the SHA-256 digest in the release notes. Unsigned previews attach BloodASR-Setup.exe. The separate signing workflow can sign the portable executable only, so signed drafts use a single portable ZIP with license notices. A tag itself is public. Artifacts from public CI runs may also be downloadable.
 5. Review the draft, its policy links and the actual EXE before publishing. Retain the unsigned label for an unsigned release.
 
 ## SignPath Foundation application
@@ -18,13 +18,13 @@ Read the [conditions](https://signpath.org/terms) and [application](https://sign
 |---|---|
 | Project name | BloodASR |
 | Repository and homepage | [levkovalenko/blood-asr](https://github.com/levkovalenko/blood-asr) |
-| Download page | [OpenWhispr Lite v0.2.1, unsigned](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.1) |
-| Build system | [GitHub Actions, verified preview build](https://github.com/levkovalenko/blood-asr/actions/runs/52504832728) |
+| Download page | [BloodASR v0.2.3, unsigned](https://github.com/levkovalenko/blood-asr/releases/tag/v0.2.3) |
+| Build system | [GitHub Actions, verified preview build](https://github.com/levkovalenko/blood-asr/actions/runs/52535886624) |
 | Privacy policy | [PRIVACY.md](https://github.com/levkovalenko/blood-asr/blob/master/PRIVACY.md) |
 | License | [MIT](https://github.com/levkovalenko/blood-asr/blob/master/LICENSE) |
 | Code signing policy | [Current status](https://github.com/levkovalenko/blood-asr#code-signing-policy) |
 
-The 0.2.1 preview used the former name OpenWhispr Lite. Before applying under BloodASR, replace the download and build links with a published BloodASR build and check its product name. Build logs document provenance. Provide separate evidence of adoption from genuine downloads and community feedback.
+The 0.2.3 preview uses the BloodASR name. Its installer and client are both unsigned. Build logs document provenance. Provide separate evidence of adoption from genuine downloads and community feedback.
 
 Suggested tagline for the form
 

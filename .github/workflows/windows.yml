@@ -129,7 +129,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-x64-${{ env.MODE }}
-          path: dist/
+          path: ${{ env.MODE == 'unsigned' && 'dist/*-unsigned.exe*' || 'dist/*-signed.zip*' }}
           if-no-files-found: error
 
   draft:
@@ -151,18 +151,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.build.outputs.mode }}
         run: |
+          set -euo pipefail
           cd dist
-          sha256sum --check *.sha256
-          shopt -s nullglob
-          assets=(./*.zip ./*.zip.sha256 ./*Setup*.exe ./*Setup*.exe.sha256)
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$MODE" == unsigned ]]; then
+            source="BloodASR-Setup-$version-win-x64-unsigned.exe"
+            asset=BloodASR-Setup.exe
+            status="без подписи"
+          else
+            # Only the portable client goes through the signing service.
+            source="BloodASR-$version-win-x64-signed.zip"
+            asset="$source"
+            status="подписан клиент"
+          fi
+          sha256sum --check "$source.sha256"
+          digest=$(sha256sum "$source" | cut -d' ' -f1)
+          if [[ "$asset" != "$source" ]]; then mv "$source" "$asset"; fi
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          url="$repo/blob/$GITHUB_SHA"
           {
-            echo "Windows x64 tray client for dictation, optional text correction and long recordings using your own endpoints."
+            echo "## [Скачать $asset для Windows x64]($repo/releases/download/$GITHUB_REF_NAME/$asset)"
             echo
-            echo "This preview is **$MODE**. Review the [Code signing policy]($url/README.md#code-signing-policy) and [Privacy policy]($url/PRIVACY.md)."
+            echo "**BloodASR $version · предварительная версия · $status**"
             echo
-            echo "[Setup instructions in Russian]($url/README.ru.md)"
+            echo "[Инструкция]($url/README.ru.md) · [Подпись]($url/README.md#code-signing-policy) · [Конфиденциальность]($url/PRIVACY.md)"
+            echo
+            printf 'SHA-256 `%s`\n' "$digest"
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+          gh release create "$GITHUB_REF_NAME" "$asset" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-            --title "BloodASR $GITHUB_REF_NAME ($MODE)" --notes-file notes.md
+            --title "BloodASR $version · Windows x64 · $status" --notes-file notes.md
