@@ -50,6 +50,16 @@ static BOOL CALLBACK find_editor(HWND h,LPARAM lp) {
     return TRUE;
 }
 
+static void CALLBACK try_shortcut(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
+    (void)h; (void)msg; (void)time;
+    KillTimer(NULL,timer);
+    HWND d=FindWindow(L"#32770",L"Клавиши диктовки");
+    CHECK(d && GetDlgItem(d,406));
+    CHECK(SendDlgItemMessage(d,406,HKM_GETHOTKEY,0,0)==current_key());
+    SendDlgItemMessage(d,406,HKM_SETHOTKEY,MAKEWORD('J',HOTKEYF_CONTROL|HOTKEYF_ALT),0);
+    PostMessage(d,WM_COMMAND,IDOK,0);
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     CHECK(getenv("RUNNER_ENVIRONMENT") && !strcmp(getenv("RUNNER_ENVIRONMENT"),"github-hosted"));
@@ -63,6 +73,15 @@ int main(int argc, char **argv) {
     CHECK(LOBYTE(current_key())=='M');
     puts("PASS: shortcut reassigned and bad key rejected");
     CHECK(ow_settings() && GetDlgItem(settings_dialog,201) && GetDlgItem(settings_dialog,301));
+    CHECK(SetTimer(NULL,0,250,try_shortcut));
+    choose_key(settings_dialog);
+    CHECK(LOBYTE(current_key())=='J');
+    DWORD hotkey=0,bytes=sizeof hotkey;
+    CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"DictationKey",RRF_RT_REG_DWORD,NULL,&hotkey,&bytes)==ERROR_SUCCESS);
+    CHECK(hotkey==current_key());
+    CHECK(bind_key(MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT),TRUE));
+    SetDlgItemText(settings_dialog,405,shortcut_label);
+    puts("PASS: native shortcut picker and saved key preference");
     snapshot(settings_dialog,"settings.bmp");
     SendMessage(settings_dialog,WM_CLOSE,0,0);
     wcscpy(config.url,L"https://localhost/v1/audio/transcriptions");
@@ -78,6 +97,17 @@ int main(int argc, char **argv) {
     free(text);
     home_update();
     snapshot(app,"history.bmp");
+    SendDlgItemMessage(app,614,LB_SETCURSEL,1,0);
+    SendDlgItemMessage(app,614,WM_KEYDOWN,VK_RETURN,0);
+    pump();
+    HWND details=GetWindow(app,GW_ENABLEDPOPUP);
+    if (!details || !GetDlgItem(details,702)) details=FindWindow(L"#32770",NULL);
+    CHECK(details && GetDlgItem(details,702));
+    WCHAR full[200];
+    GetDlgItemText(details,702,full,COUNT(full));
+    CHECK(wcsstr(full,L"эксперимента"));
+    SendMessage(details,WM_CLOSE,0,0);
+    puts("PASS: full history viewer");
     SetDlgItemText(app,613,L"ПЯТНИЦУ"); pump(); pump();
     CHECK(SendDlgItemMessage(app,614,LB_GETCOUNT,0,0)==1);
     SetDlgItemText(app,613,L""); pump();

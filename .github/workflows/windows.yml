@@ -130,6 +130,7 @@ jobs:
           name: desktop-test
           path: out/ui
       - name: Exercise Windows history, live preview, clipboard and paste in a separate editor
+        timeout-minutes: 1
         shell: pwsh
         working-directory: out/ui
         run: |

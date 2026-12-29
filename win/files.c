@@ -118,6 +118,7 @@ int ow_select_file(void) {
     SetDlgItemText(panel, 501, input);
     SetDlgItemText(panel, 505, path[0]);
     SetDlgItemText(panel, 506, with_editor ? path[1] : L"Корректировка LLM выключена");
+    home_activity(2,L"Расшифровка файла",L"Открываю аудиозапись…");
     ShowWindow(panel, SW_SHOWNORMAL);
     return 1;
 }
@@ -149,6 +150,7 @@ void file_status(const char *text, size_t len) {
     timestamp(total, duration);
     swprintf(label, COUNT(label), L"%.200ls     %ls / %ls", value, end, duration ? total : L"—");
     SetDlgItemText(panel, 503, label);
+    if (source) home_activity(2,L"Расшифровка файла",label);
     append_log(value);
     free(value);
 }
@@ -201,6 +203,7 @@ void ow_end_file(int success, const char *text, size_t len) {
     close_outputs();
     if (success) SendDlgItemMessage(panel, 502, PBM_SETPOS, 1000, 0);
     file_status(text, len);
+    home_activity(0,L"",L"");
     if (success && (history_full || transcript)) {
         BOOL saved=!history_full && history_add(transcript,(DWORD)(processed/32000),TRUE);
         history_notice(saved);

@@ -3,33 +3,33 @@
 101 DIALOGEX 0, 0, 492, 329
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "BloodASR    /    Настройки"
-FONT 9, "Segoe UI"
+FONT 10, "Segoe UI"
 BEGIN
     LTEXT "Распознавание речи   /   ASR", 601, 17, 5, 222, 14
-    LTEXT "Сервер или полный URL транскрипции", -1, 17, 20, 214, 11
+    LTEXT "Сервер ASR или полный URL", -1, 17, 20, 214, 11
     EDITTEXT 201, 17, 33, 217, 15, ES_AUTOHSCROLL
-    LTEXT "Ключ API   ·   без префикса Bearer", -1, 17, 52, 210, 10
+    LTEXT "Ключ API без префикса Bearer", -1, 17, 52, 210, 10
     EDITTEXT 204, 17, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
     CONTROL "Удалить сохранённый ключ ASR", 205, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 81, 215, 12
     CONTROL "Разрешить HTTP без шифрования", 208, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 94, 215, 12
     LTEXT "Модель   ·   выберите или введите имя", -1, 17, 111, 214, 10
-    COMBOBOX 202, 17, 124, 153, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "Загрузить", 209, 175, 123, 59, 16
+    COMBOBOX 202, 17, 124, 146, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Загрузить", 209, "Button", BS_OWNERDRAW | WS_TABSTOP, 168, 122, 66, 19
     LTEXT "Язык", -1, 17, 145, 30, 12
     EDITTEXT 203, 48, 143, 50, 15, ES_AUTOHSCROLL
-    LTEXT "Пусто — автоматически", -1, 103, 146, 130, 12
+    LTEXT "Авто, если пусто", -1, 103, 146, 130, 12
     CONTROL "Показывать текст во время записи", 206, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 171, 216, 12
 
     LTEXT "Редактирование   /   LLM", 602, 258, 5, 221, 14
-    LTEXT "Сервер или полный URL chat/completions", -1, 258, 20, 219, 11
+    LTEXT "Сервер LLM или полный URL", -1, 258, 20, 219, 11
     EDITTEXT 301, 258, 33, 217, 15, ES_AUTOHSCROLL
-    LTEXT "Ключ API   ·   без префикса Bearer", -1, 258, 52, 214, 10
+    LTEXT "Ключ API без префикса Bearer", -1, 258, 52, 214, 10
     EDITTEXT 304, 258, 64, 217, 15, ES_PASSWORD | ES_AUTOHSCROLL
     CONTROL "Удалить сохранённый ключ LLM", 305, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 81, 215, 12
     CONTROL "Разрешить HTTP без шифрования", 308, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 94, 215, 12
     LTEXT "Модель   ·   выберите или введите имя", -1, 258, 111, 214, 10
-    COMBOBOX 302, 258, 124, 153, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "Загрузить", 309, 416, 123, 59, 16
+    COMBOBOX 302, 258, 124, 146, 98, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL "Загрузить", 309, "Button", BS_OWNERDRAW | WS_TABSTOP, 409, 122, 66, 19
     CONTROL "Исправлять текст с помощью LLM", 306, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 258, 146, 215, 12
     LTEXT "В модель уходит только текст. При ошибке используется исходная расшифровка.", -1, 258, 165, 214, 24
 

@@ -124,7 +124,7 @@ static void paint_overlay(HWND h) {
     WCHAR top[360];
     if (tone==1) {
         DWORD t=audio_ms()/1000;
-        swprintf(top,COUNT(top),L"Запись   %02lu:%02lu      ·      %ls",t/60,t%60,caption);
+        swprintf(top,COUNT(top),L"Запись  %02lu:%02lu   ·   %ls",t/60,t%60,caption);
     } else swprintf(top,COUNT(top),L"%.320ls",caption);
     if (live) DrawIconEx(mem,14,13,live,28,28,0,NULL,DI_NORMAL);
     for (int i=0;i<11;i++) {
@@ -137,15 +137,22 @@ static void paint_overlay(HWND h) {
     RECT body={20,48,r.right-20,r.bottom-12};
     const WCHAR *s=words_live;
     SelectObject(mem,font);
-    RECT test;
-    do {
-        test=body;
-        DrawText(mem,s,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
-        if (test.bottom<=body.bottom && test.right<=body.right) break;
-        if (!*s) break;
-        s++;
-        if (IS_LOW_SURROGATE(*s)) s++;
-    } while (*s);
+    // Find the longest tail which fits. Bound layout work during continuous recording.
+    size_t left=0,right=wcslen(s);
+    while (left<right) {
+        size_t mid=(left+right)/2;
+        RECT test=body;
+        DrawText(mem,s+mid,-1,&test,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+        if (test.bottom<=body.bottom && test.right<=body.right) right=mid;
+        else left=mid+1;
+    }
+    if (left) {
+        size_t skip=0;
+        while (skip<16 && s[left+skip] && s[left+skip]!=L' ') skip++;
+        if (skip<16 && s[left+skip]) left+=skip+1;
+    }
+    s+=left;
+    if (IS_LOW_SURROGATE(*s)) s++;
     draw_label(mem,font,s,body,RGB(255,248,234),DT_WORDBREAK|DT_END_ELLIPSIS);
     BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);
     SelectObject(mem,old);
@@ -217,7 +224,7 @@ void ow_status(int mode,const char *text,size_t len) {
     } else if (mode==5) {
         keep_tail(msg);
         has_preview=TRUE;
-        swprintf(caption,COUNT(caption),L"Черновик ASR    ·    %.95ls  —  завершить",shortcut_label);
+        swprintf(caption,COUNT(caption),L"Черновик   ·   Стоп  %.95ls",shortcut_label);
         mode=1;
     } else if (mode==7) {
         swprintf(caption,COUNT(caption),L"%.180ls",msg);
@@ -371,6 +378,7 @@ int ow_next(int next_phase) {
                     ow_status(3, wait, sizeof wait - 1);
                     continue;
                 }
+                if (file_active()) continue;
                 if (phase==1) select_target();
                 return 1;
             }
@@ -381,11 +389,8 @@ int ow_next(int next_phase) {
                     if (settings_dialog) ow_settings(); else show_home();
                     continue;
                 }
-                if (msg.wParam == 14) {
-                    if (!phase) choose_key(GetForegroundWindow());
-                    continue;
-                }
                 if (msg.wParam == 9) {
+                    if (phase) continue;
                     if (settings_dialog || !*config.url) { ow_settings(); continue; }
                     if (final_busy()) {
                         MessageBox(NULL, L"Ещё завершается прошлый запрос. Повторите позже.", TITLE, MB_ICONINFORMATION);

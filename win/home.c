@@ -19,11 +19,12 @@ static HFONT small, normal, bold, large, number, glyph;
 static HICON mark;
 static int activity, selected[HISTORY_LIMIT];
 static BOOL save_error;
+static ULONGLONG copied_id;
 static WCHAR headline[200], snippet[500];
 static ULONGLONG viewer_id;
 
 HFONT make_font(int height, int weight) {
-    return CreateFont(-height,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    return CreateFont(-height,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe UI");
 }
 
 static void fonts(void) {
@@ -101,7 +102,7 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
 void style_dialog(HWND dlg) {
     fonts();
     set_dialog_icons(dlg);
-    SendMessage(dlg,WM_SETICON,ICON_SMALL,(LPARAM)mark);
+    for (int id=601;id<=602;id++) SendDlgItemMessage(dlg,id,WM_SETFONT,(WPARAM)bold,FALSE);
 }
 
 static void format_time(WCHAR *s, DWORD sec) {
@@ -134,12 +135,12 @@ static void stats(HDC dc,int w) {
     format_time(val[2],secs);
     if (mic_secs) swprintf(val[3],40,L"%.0f",60.0*mic_words/mic_secs);
     else wcscpy(val[3],L"—");
-    const WCHAR *names[]={L"Записей",L"Слов",L"Длина аудио",L"Слов/мин · речь"};
+    const WCHAR *names[]={L"Записей",L"Слов",L"Длина аудио",L"Слов в минуту"};
     int step=(w-60)/5;
     for (int i=0;i<4;i++) {
         int x=30+i*step;
-        label(dc,small,names[i],x+18,158,step-20,21,SUB,ONE);
-        label(dc,number,val[i],x+18,180,step-19,34,INK,ONE);
+        label(dc,small,names[i],x+14,158,step-16,21,SUB,ONE);
+        label(dc,number,val[i],x+14,180,step-15,34,INK,ONE);
         box(dc,x+step,166,1,40,RULE,0);
     }
     int x=30+step*4;
@@ -190,8 +191,9 @@ static void paint(HWND h,HDC dc) {
     WCHAR info[380];
     if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
     else if (!ready) wcscpy(info,L"Укажите сервер ASR в настройках");
-    else swprintf(info,COUNT(info),L"%ls   ·   %ls%ls",config.model,editor.enabled?L"ASR + LLM":L"ASR",
-        config.options & QUIET_MODE?L"   ·   Скрытый режим":L"");
+    else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls",
+        config.options & QUIET_MODE ? L"Скрытый режим" : config.enabled ? L"Превью включено":L"Превью выключено",
+        editor.enabled?L"ASR + LLM":L"ASR",config.model);
     label(dc,small,info,47,r.bottom-46,w-265,46,save_error?RED:SUB,ONE);
     label(dc,small,config.options&NO_HISTORY?L"Сохранение отключено":L"Локально   ·   до 200 записей",w-239,r.bottom-46,209,46,SUB,ONE|DT_RIGHT);
 }
@@ -213,7 +215,7 @@ static void row(DRAWITEMSTRUCT *d) {
     label(dc,small,meta,x+19,y+10,w-153,23,SUB,ONE);
     label(dc,normal,e->snippet,x+19,y+33,w-153,33,INK,ONE);
     art(dc,IDI_COPY,r.right-125,y+27,24);
-    label(dc,bold,L"Копировать",r.right-101,y+20,99,38,RED,CENTER);
+    label(dc,bold,copied_id==e->id?L"Готово":L"Копировать",r.right-101,y+20,99,38,RED,CENTER);
     box(dc,x,y+77,w,1,RULE,0);
 }
 
@@ -244,7 +246,8 @@ static BOOL copy_entry(int index) {
     BOOL ok=text && copy_text(text,(int)wcslen(text));
     free(text);
     if (ok) {
-        SetWindowText(GetDlgItem(home,CLEAR),L"Скопировано");
+        copied_id=entries[index].id;
+        InvalidateRect(list,NULL,FALSE);
         SetTimer(home,8,1400,NULL);
     } else MessageBox(home,L"Не удалось скопировать текст.",TITLE,MB_ICONWARNING);
     return ok;
@@ -325,10 +328,10 @@ static void button(HWND h,int id,const WCHAR *s) {
     SendMessage(b,WM_SETFONT,(WPARAM)bold,FALSE);
 }
 static void layout(HWND h,int w,int height) {
-    MoveWindow(GetDlgItem(h,SETTINGS),w-162,16,132,38,TRUE);
-    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-395,17,220,36,TRUE);
+    MoveWindow(GetDlgItem(h,SETTINGS),w-182,15,152,42,TRUE);
+    MoveWindow(GetDlgItem(h,HOTKEY_BUTTON),w-426,17,234,36,TRUE);
     MoveWindow(GetDlgItem(h,RECORD),w-195,88,165,42,TRUE);
-    MoveWindow(GetDlgItem(h,FILE_BUTTON),w-353,88,146,42,TRUE);
+    MoveWindow(GetDlgItem(h,FILE_BUTTON),w-385,88,178,42,TRUE);
     MoveWindow(GetDlgItem(h,CLEAR),w-168,246,138,36,TRUE);
     MoveWindow(filter,192,253,w-387,23,TRUE);
     MoveWindow(list,30,296,w-60,height-345,TRUE);
@@ -363,7 +366,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_COMMAND:
         switch (LOWORD(wp)) {
         case SETTINGS: send_command(5); break;
-        case HOTKEY_BUTTON: send_command(14); break;
+        case HOTKEY_BUTTON: if (settings_dialog) choose_key(settings_dialog); else choose_key(h); break;
         case RECORD: send_command(activity==2?3:1); break;
         case FILE_BUTTON: send_command(9); break;
         case FILTER: if (HIWORD(wp)==EN_CHANGE) SetTimer(h,7,160,NULL); break;
@@ -382,7 +385,7 @@ static LRESULT CALLBACK home_proc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_TIMER:
         KillTimer(h,wp);
         if (wp==7) refresh_list();
-        if (wp==8) SetWindowText(GetDlgItem(h,CLEAR),L"Очистить всё");
+        if (wp==8) { copied_id=0; InvalidateRect(list,NULL,FALSE); }
         return 0;
     case WM_CTLCOLOREDIT:
         SetBkColor((HDC)wp,TINT); SetTextColor((HDC)wp,INK); SetDCBrushColor((HDC)wp,TINT);
@@ -424,9 +427,15 @@ BOOL home_message(MSG *msg) {
 void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
     activity=mode==1 || mode==2?mode:0;
     if (title!=headline) swprintf(headline,COUNT(headline),L"%.190ls",title);
-    if (body!=snippet) swprintf(snippet,COUNT(snippet),L"%.480ls",body);
+    if (body!=snippet) {
+        size_t n=wcslen(body);
+        const WCHAR *tail=n>88?body+n-88:body;
+        if (IS_LOW_SURROGATE(*tail)) tail++;
+        swprintf(snippet,COUNT(snippet),L"%ls%ls",tail!=body?L"…":L"",tail);
+    }
     if (!home) return;
     SetWindowText(GetDlgItem(home,RECORD),activity==1?L"Завершить":activity==2?L"Отменить":L"Диктовать");
+    EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
     int buttons[]={FILE_BUTTON,SETTINGS,HOTKEY_BUTTON};
     for (size_t i=0;i<COUNT(buttons);i++) EnableWindow(GetDlgItem(home,buttons[i]),!activity);
     InvalidateRect(home,NULL,FALSE);
@@ -435,7 +444,7 @@ void home_activity(int mode, const WCHAR *title, const WCHAR *body) {
 void home_update(void) {
     if (!home) return;
     SetWindowText(GetDlgItem(home,HOTKEY_BUTTON),shortcut_label);
-    EnableWindow(GetDlgItem(home,CLEAR),entry_count>0);
+    EnableWindow(GetDlgItem(home,CLEAR),!activity && entry_count>0);
     refresh_list();
 }
 void history_notice(BOOL saved) {
