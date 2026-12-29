@@ -44,9 +44,9 @@ if [[ "${BUILD_UI_TEST:-}" == 1 ]]; then
   -mconsole -s -Wl,--stack,8388608,--gc-sections,--no-insert-timestamp \
   -lcrypt32 -lsynchronization -lbcrypt -lws2_32 -lwinhttp -lwinmm -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -lpsapi -lcomdlg32 -lole32 -lmfuuid -luuid \
   -o out/desktop-test.exe
-sources=(tests/test_audio.c tests/test_files.c)
+sources=(tests/test_audio.c tests/test_files.c tests/test_meeting.c)
 for f in win/*.c; do
-    if [[ $f != win/audio.c && $f != win/files.c ]]; then sources+=("$f"); fi
+    if [[ $f != win/audio.c && $f != win/files.c && $f != win/meeting.c ]]; then sources+=("$f"); fi
 done
 "$cc" -I"$vad/cbits" -I"$dir" "$dir/obj/"*.o -Oz -march=x86-64 -Wno-override-module -ffunction-sections -fdata-sections \
   "$dir/ir/"*.ll "$dir/resources.o" "$dir/panel.o" "${sources[@]}" \

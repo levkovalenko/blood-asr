@@ -501,6 +501,24 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert len(recordings[-1])>=64000 and Path("speech.pcm").read_bytes().find(recordings[-1])>=0
                 privacy(False)
                 print("PASS: forced process termination, restart, explicit recovery, original PCM and cleanup",flush=True)
+                import array
+                # A 48 kHz stereo float playback device plus the timed WinMM fixture.
+                counts=(len(recordings),len(calls))
+                post(panel,0x8000+21,32,0)
+                meeting=wait("record meeting dialog",lambda:dialog("BloodASR    /    Запись встречи"))
+                wait("meeting reached one second",lambda:"00:00:01" in txt(ctrl(meeting,970)))
+                post(ctrl(meeting,1),245,0,0)
+                question=wait("confirm sending saved meeting",lambda:dialog("BloodASR"))
+                post(ctrl(question,7),245,0,0)
+                wait("decline meeting upload",lambda:not visible(question))
+                with wave.open("meeting-test.wav","rb") as f:
+                    assert f.getframerate()==16000 and f.getsampwidth()==2 and f.getnchannels()==1
+                    assert f.getnframes()>=16000
+                    mix=array.array("h",f.readframes(16000))
+                raw=array.array("h",Path("speech.pcm").read_bytes()[:32000])
+                expected=[min(32767,max(-32768,int(3*(x+8192)/4))) for x in raw]
+                assert mix.tolist()==expected and (len(recordings),len(calls))==counts
+                print("PASS: saved mixed WAV, first 16000 samples exact, declined upload",flush=True)
                 # Verify the keyboard insertion path against a real Chromium renderer.
                 browsers=[Path(os.environ[root])/app for root in ("ProgramFiles","ProgramFiles(x86)")
                           for app in ("Google/Chrome/Application/chrome.exe","Microsoft/Edge/Application/msedge.exe")]
