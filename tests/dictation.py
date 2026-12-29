@@ -229,7 +229,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         focus(home)
         rect=w.RECT()
         bounds=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
-        def click(control,parent=home):
+        def click(control,parent=None):
+            # Recovery restarts the app, invalidating the original dashboard handle.
+            if parent is None:
+                parent=home
             assert bounds(ctrl(parent,control),c.byref(rect))
             at((rect.left+rect.right)//2,(rect.top+rect.bottom)//2)
         def at(x,y):

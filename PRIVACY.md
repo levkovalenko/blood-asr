@@ -9,7 +9,7 @@ The Windows app has no remote analytics, advertising, project account or default
 - **Load models** sends a GET request to the selected server with its configured credentials. No audio is needed.
 - **Microphone check** measures the selected input for up to five seconds locally without uploading or saving the audio.
 - **Connection tests** send a second of silence to ASR or a short fixed phrase to the LLM using the credentials and model in settings.
-- **Dictation** starts with the dictation hotkey or the record button. During recording, a red microphone replaces the mouth in the tray. If preview is active, the app sends short audio batches during recording. Long dictations send final audio in roughly one-minute parts while recording. Stopping sends the remainder. Pausing discards incoming samples while keeping the device open. Quiet mode suppresses previews and their requests. Canceling cannot recall data already transmitted.
+- **Dictation** starts with the dictation hotkey or the record button. During recording, a red microphone replaces the mouth in the tray. If preview is active, the app sends short audio batches during recording. Long dictations send final audio in roughly one-minute parts while recording. Stopping sends the remainder. Pausing discards incoming samples while keeping the device open. The tray icon changes again while ASR or correction is running. Clearing «Показывать панель справа» suppresses the panel, previews, their requests and sounds. The optional start, stop and error sounds are generated in memory on the device. A microphone near speakers may pick them up. Disable «Звуки начала и конца записи» to mute them independently. Canceling cannot recall data already transmitted.
 - **File transcription** sends decoded audio in batches of up to a minute to the speech server. Up to three batches can be in flight if enabled. The first audio track is used. Video frames and the original file path are not sent as part of the audio request.
 - **Optional correction** sends the transcript and a correction instruction to the selected language model, once per final audio batch. This can include dictionary corrections, your instructions and optional style guidance based on the target app category. The app name and dictionary list are not sent. This server receives text. It can be different from the speech server.
 
@@ -17,7 +17,7 @@ The Windows app has no remote analytics, advertising, project account or default
 
 Each service receives the selected model name, a bearer token if configured, and ordinary connection metadata such as the client IP address. Speech requests can include a language code. Use HTTPS. Allowing HTTP for a service explicitly permits sending its data and key in clear text. Speech and correction requests do not follow redirects.
 
-## Additional options in version 0.5.0
+## Additional options
 
 - **Ещё → Диктовка и приватность** stores four opt-in settings and optional per-application instructions under `HKCU\Software\BloodASR\Extras` with user-scoped DPAPI. These options apply across profiles. Per-application instructions are matched locally to the program name. Only the matching instruction is included with other correction instructions.
 - **Pre-roll** keeps the selected microphone open between dictations, including after login startup if configured. The latest 400 ms are kept in a rolling memory buffer and prepended to the next recording. The buffer alone triggers no requests.
