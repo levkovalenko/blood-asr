@@ -28,6 +28,8 @@ tar -xJf "$downloads/llvm.tar.xz" -C "$work/mingw" --strip-components=1
 export PATH="$work/blood:/usr/lib/llvm-19/bin:$PATH:$work/mingw/bin"
 export BLOOD_STD_STORE="$work/blood/std-store" BLOOD_CPU=x86-64
 clang --version
+rustup toolchain install 1.94.0 --profile minimal --target x86_64-pc-windows-gnu
+export RUSTUP_TOOLCHAIN=1.94.0
 bash build.sh
 blood lint
 blood test --engine native
@@ -35,7 +37,7 @@ cc -std=c17 -Wall -Wextra -Werror tests/chord.c -o out/chord
 out/chord
 bash tests/replay.sh
 mkdir -p "$work/bundle/licenses"
-cp out/WebRTC.txt "$work/bundle/licenses/"
+cp out/WebRTC.txt out/LocalASR.txt "$work/bundle/licenses/"
 cp out/BloodASR.exe PRIVACY.md LICENSE "$work/bundle"
 # The portable EXE already embeds the artwork. Omit the repository-only image.
 for guide in README.md README.ru.md; do

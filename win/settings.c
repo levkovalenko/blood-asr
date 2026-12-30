@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "routes.h"
+#include "local.h"
 #include <wincred.h>
 #include <commctrl.h>
 
@@ -12,7 +13,29 @@ static WCHAR editor_ids[][48]={L"OpenWhisprLite/editor-v1",L"BloodASR/work-edito
 static WCHAR vault_ids[][48]={L"OpenWhisprLite/remote-v1",L"BloodASR/work-asr",L"BloodASR/study-asr"};
 static DWORD profile,previous;
 static const WCHAR prefs[]=L"Software\\BloodASR";
-static Settings probe;
+static Settings probe, remote;
+typedef struct {
+    DWORD active,edit,preview,options;
+    WCHAR model[64],lang[16];
+} LocalPrefs;
+static LocalPrefs local;
+static DWORD server_edit;
+static const WCHAR *local_ids[]={L"LocalMainV1",L"LocalWorkV1",L"LocalStudyV1"};
+static BOOL choosing_local(HWND dlg) { return SendDlgItemMessage(dlg,641,CB_GETCURSEL,0,0)==1; }
+static const LocalModel *selected_model(HWND dlg) {
+    size_t i=(size_t)SendDlgItemMessage(dlg,652,CB_GETCURSEL,0,0);
+    return i<local_count?&local_models[i]:NULL;
+}
+static void local_config(Settings *dest,const LocalModel *m,const WCHAR *language) {
+    SecureZeroMemory(dest,sizeof *dest);
+    if (!m || local_language(m,language)<0) return;
+    swprintf(dest->url,COUNT(dest->url),L"local:%ls/%ls",m->id,language);
+    wcscpy(dest->model,m->id);
+    wcscpy(dest->language,language);
+}
+static int managing=-1;
+static void package_status(HWND dlg);
+
 static BOOL probing,committed;
 #define vault_id vault_ids[profile]
 #define editor_id editor_ids[profile]
@@ -80,15 +103,33 @@ static BOOL read_one(WCHAR *id, Settings *dest) {
 }
 
 static BOOL load_profile(void) {
-    SecureZeroMemory(&config,sizeof config);
+    SecureZeroMemory(&remote,sizeof remote);
     SecureZeroMemory(&editor,sizeof editor);
     read_one(editor_id, &editor);
-    if (read_one(vault_id, &config)) return TRUE;
-    wcscpy(config.model, L"openai/whisper-large-v3-turbo");
-    wcscpy(config.language, L"ru");
-    config.enabled = TRUE;
-    config.options = INSERT_TEXT;
-    return FALSE;
+    server_edit=editor.enabled;
+    if (!read_one(vault_id,&remote)) {
+        wcscpy(remote.model,L"openai/whisper-large-v3-turbo");
+        wcscpy(remote.language,L"ru");
+        remote.enabled=TRUE;
+        remote.options=INSERT_TEXT;
+    }
+    config=remote;
+    DWORD size=sizeof local;
+    local=(LocalPrefs){0};
+    LONG r=RegGetValue(HKEY_CURRENT_USER,prefs,local_ids[profile],RRF_RT_REG_BINARY,NULL,&local,&size);
+    if (r==ERROR_FILE_NOT_FOUND || r==ERROR_PATH_NOT_FOUND) return !!*config.url;
+    // A damaged local preference must never silently select an old network endpoint.
+    if (r!=ERROR_SUCCESS || size!=sizeof local || local.model[COUNT(local.model)-1] ||
+        local.lang[COUNT(local.lang)-1]) local=(LocalPrefs){.active=1};
+    if (local.active) {
+        const LocalModel *m=find_local(local.model);
+        local_config(&config,m,local.lang);
+        config.enabled=local.preview;
+        config.options=local.options;
+        editor.enabled=local.edit && *editor.url;
+        return !!*config.url && local_installed(m);
+    }
+    return !!*config.url;
 }
 
 BOOL load_settings(void) {
@@ -110,7 +151,7 @@ static BOOL write_one(WCHAR *id, Settings *s) {
 }
 
 static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
-    Settings *prior = base == 200 ? &config : &editor;
+    Settings *prior = base == 200 ? &remote : &editor;
     GetDlgItemText(dlg, base+1, s->url, COUNT(s->url));
     GetDlgItemText(dlg, base+2, s->model, COUNT(s->model));
     GetDlgItemText(dlg, base+4, s->key, COUNT(s->key));
@@ -118,6 +159,13 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
     s->plain_http = IsDlgButtonChecked(dlg, base+8);
     if (base == 200) {
         GetDlgItemText(dlg, 203, s->language, COUNT(s->language));
+        if (!lookup && choosing_local(dlg)) {
+            const LocalModel *m=selected_model(dlg);
+            size_t i=(size_t)SendDlgItemMessage(dlg,654,CB_GETCURSEL,0,0);
+            if (!m || i>=m->language_count || !local_installed(m)) return FALSE;
+            local_config(s,m,m->languages[i].code);
+            s->enabled=IsDlgButtonChecked(dlg,206);
+        }
         if (IsDlgButtonChecked(dlg, 207)) s->options |= INSERT_TEXT;
         if (!IsDlgButtonChecked(dlg,402)) s->options |= QUIET_MODE;
         if (!IsDlgButtonChecked(dlg,426)) s->options |= MUTE_CUES;
@@ -126,6 +174,7 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
         SecureZeroMemory(s, sizeof *s);
         return TRUE;
     }
+    if (base==200 && !lookup && choosing_local(dlg)) return TRUE;
     if (!normalize(s->url, COUNT(s->url), base)) return FALSE;
     if (IsDlgButtonChecked(dlg, base+5)) SecureZeroMemory(s->key, sizeof s->key);
     else if (!*s->key && !wcscmp(prior->url, s->url)) wcscpy(s->key, prior->key);
@@ -138,38 +187,60 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
 
 static void page(HWND dlg,BOOL servers);
 static BOOL save(HWND dlg) {
-    Settings a = {0}, b = {0};
-    BOOL ok = FALSE;
-    const WCHAR *warning = NULL;
-    if (!read_fields(dlg, 200, &a, FALSE) || !read_fields(dlg, 300, &b, FALSE)) {
+    if (managing>=0) return FALSE;
+    Settings a={0}, b={0};
+    BOOL offline=choosing_local(dlg);
+    if (offline && !local_installed(selected_model(dlg))) {
         page(dlg,TRUE);
-        warning = L"Проверьте адреса, модели и ключи. Для HTTP нужно отдельное разрешение. "
-                  L"Чтобы отключить LLM без настройки, очистите её адрес и ключ.";
-    } else if (failed_count() && (profile!=previous || wcscmp(a.url,config.url) || wcscmp(b.url,editor.url))) {
-        warning=L"Перед сменой сервера повторите отправку или удалите звук через меню в трее.";
-    } else if (!write_one(vault_id, &a)) {
-        warning = L"Не удалось сохранить настройки ASR в диспетчере учётных данных.";
-    } else if (!write_one(editor_id, &b)) {
-        write_one(vault_id, &config);
-        warning = L"Не удалось сохранить параметры LLM.";
-    } else if (RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&profile,sizeof profile)!=ERROR_SUCCESS ||
-               !set_startup(IsDlgButtonChecked(dlg, 401))) {
-        RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&previous,sizeof previous);
-        write_one(vault_id, &config);
-        write_one(editor_id, &editor);
-        warning = L"Не удалось изменить автозапуск. Проверьте права и длину пути к приложению.";
-    } else {
-        if (!save_microphone(dlg)) MessageBox(dlg,L"Не удалось сохранить выбор микрофона.",TITLE,MB_ICONWARNING);
-        if (a.options & (MUTE_CUES|QUIET_MODE)) stop_cues();
-        config = a;
-        editor = b;
-        committed=TRUE;
-        ok = TRUE;
+        SetDlgItemText(dlg,410,L"Сначала скачайте выбранную модель.");
+        return FALSE;
     }
-    SecureZeroMemory(&a, sizeof a);
-    SecureZeroMemory(&b, sizeof b);
-    if (warning) MessageBox(dlg, warning, TITLE, MB_ICONWARNING);
-    return ok;
+    if (!read_fields(dlg,200,&a,FALSE) || !read_fields(dlg,300,&b,FALSE)) {
+        page(dlg,TRUE);
+        SetDlgItemText(dlg,410,L"Проверьте адрес, ключ, модель и разрешение HTTP для включённых серверов.");
+        goto fail;
+    }
+    if (failed_count() && (profile!=previous || wcscmp(a.url,config.url) ||
+        wcscmp(b.url,editor.url) || b.enabled!=editor.enabled)) {
+        MessageBox(dlg,L"Перед сменой сервиса повторите обработку или удалите звук через трей.",TITLE,MB_ICONWARNING);
+        goto fail;
+    }
+    LocalPrefs next=local;
+    next.active=offline;
+    DWORD use_editor=b.enabled;
+    if (offline) {
+        wcscpy(next.model,a.model); wcscpy(next.lang,a.language);
+        next.preview=a.enabled; next.options=a.options;
+        next.edit=b.enabled; b.enabled=server_edit && *b.url;
+    } else if (wcscmp(b.url,editor.url)) {
+        // A newly configured remote editor needs fresh opt-in for local speech.
+        next.edit=FALSE;
+    }
+    BOOL old_start=startup_enabled();
+    if ((!offline && !write_one(vault_id,&a)) || !write_one(editor_id,&b) ||
+        !set_startup(IsDlgButtonChecked(dlg,401)) ||
+        RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&profile,sizeof profile)!=ERROR_SUCCESS ||
+        RegSetKeyValue(HKEY_CURRENT_USER,prefs,local_ids[profile],REG_BINARY,&next,sizeof next)!=ERROR_SUCCESS) {
+        if (!offline) write_one(vault_id,&remote);
+        DWORD active=editor.enabled;
+        editor.enabled=server_edit;
+        write_one(editor_id,&editor);
+        editor.enabled=active;
+        set_startup(old_start);
+        RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"Profile",REG_DWORD,&previous,sizeof previous);
+        MessageBox(dlg,L"Не удалось сохранить профиль. Проверьте права, автозапуск и диспетчер учётных данных.",TITLE,MB_ICONWARNING);
+        goto fail;
+    }
+    if (!save_microphone(dlg)) MessageBox(dlg,L"Не удалось сохранить выбор микрофона.",TITLE,MB_ICONWARNING);
+    if (a.options & (MUTE_CUES|QUIET_MODE)) stop_cues();
+    if (!offline) { remote=a; local_release(TRUE); }
+    local=next; server_edit=b.enabled;
+    config=a; editor=b; editor.enabled=use_editor;
+    committed=TRUE;
+fail:
+    SecureZeroMemory(&a,sizeof a);
+    SecureZeroMemory(&b,sizeof b);
+    return committed;
 }
 
 static void populate(HWND dlg, int base, const Settings *s) {
@@ -328,28 +399,123 @@ static void check_level(HWND dlg) {
     if (GetTickCount()-started>=5000) end_test(dlg);
 }
 
+static void languages(HWND dlg,const WCHAR *prefer);
 static void fill_profile(HWND dlg) {
         CheckDlgButton(dlg,403,!(config.options & NO_HISTORY));
         EnableWindow(GetDlgItem(dlg,206),!(config.options & QUIET_MODE));
         EnableWindow(GetDlgItem(dlg,426),!(config.options & QUIET_MODE));
-        populate(dlg, 200, &config);
+        populate(dlg, 200, &remote);
+        CheckDlgButton(dlg,206,config.enabled);
+        SendDlgItemMessage(dlg,641,CB_SETCURSEL,local.active?1:0,0);
+        size_t selected=0;
+        for (size_t i=0;i<local_count;i++) if (!wcscmp(local.model,local_models[i].id)) selected=i;
+        SendDlgItemMessage(dlg,652,CB_SETCURSEL,selected,0);
+        languages(dlg,*local.lang?local.lang:remote.language);
         populate(dlg, 300, &editor);
         SendDlgItemMessage(dlg, 203, EM_SETLIMITTEXT, COUNT(config.language)-1, 0);
-        SetDlgItemText(dlg, 203, config.language);
+        SetDlgItemText(dlg, 203, remote.language);
         CheckDlgButton(dlg, 207, !!(config.options & INSERT_TEXT));
         CheckDlgButton(dlg,402,!(config.options & QUIET_MODE));
         CheckDlgButton(dlg,426,!(config.options & MUTE_CUES));
 }
 
 static BOOL services;
+static void languages(HWND dlg,const WCHAR *prefer) {
+    const LocalModel *m=selected_model(dlg);
+    SendDlgItemMessage(dlg,654,CB_RESETCONTENT,0,0);
+    if (!m) return;
+    for (size_t i=0;i<m->language_count;i++)
+        SendDlgItemMessage(dlg,654,CB_ADDSTRING,0,(LPARAM)m->languages[i].label);
+    int index=local_language(m,prefer);
+    SendDlgItemMessage(dlg,654,CB_SETCURSEL,index<0?0:index,0);
+}
+
+static void package_status(HWND dlg) {
+    const LocalModel *m=selected_model(dlg);
+    if (!m || !services || !choosing_local(dlg)) return;
+    BOOL installed=local_installed(m), busy=managing>=0;
+    BOOL with_llm=IsDlgButtonChecked(dlg,306);
+    ULONGLONG bytes=0;
+    for (size_t i=0;i<m->file_count;i++) bytes+=m->files[i].size;
+    WCHAR caption[120];
+    swprintf(caption,COUNT(caption),L"Скачать модель · %llu МБ",(bytes+999999)/1000000);
+    SetDlgItemText(dlg,656,busy?L"Отменить загрузку":installed?L"Удалить с устройства":caption);
+    if (!busy) SetDlgItemText(dlg,655,installed?L"Установлена · обработка на CPU":L"Модель ещё не установлена");
+    SetDlgItemText(dlg,657,with_llm?L"Звук остаётся на устройстве. Текст будет отправлен на сервер LLM.":
+        L"Звук и текст остаются на устройстве. Ключ и сервер для ASR не нужны.");
+    EnableWindow(GetDlgItem(dlg,210),installed && !busy);
+    EnableWindow(GetDlgItem(dlg,656),!busy || managing==PACKAGE_INSTALL);
+    ShowWindow(GetDlgItem(dlg,658),busy?SW_SHOWNA:SW_HIDE);
+}
+
+static void package_lock(HWND dlg,BOOL busy) {
+    const int ids[]={641,652,654,IDOK,430};
+    for (size_t i=0;i<COUNT(ids);i++) EnableWindow(GetDlgItem(dlg,ids[i]),!busy);
+    EnableWindow(GetDlgItem(dlg,423),!busy && !failed_count());
+    package_status(dlg);
+}
+
+static void manage_package(HWND dlg,BOOL check) {
+    if (managing>=0) { package_cancel(); return; }
+    const LocalModel *m=selected_model(dlg);
+    int action=check?PACKAGE_CHECK:local_installed(m)?PACKAGE_REMOVE:PACKAGE_INSTALL;
+    if (action==PACKAGE_REMOVE &&
+        MessageBox(dlg,L"Удалить пакет для всех профилей на этом компьютере? Для работы локально его понадобится скачать заново.",
+                   TITLE,MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+    if (!package_start(m,action)) {
+        SetDlgItemText(dlg,410,L"Дождитесь завершения предыдущей операции и повторите.");
+        return;
+    }
+    managing=action;
+    SetDlgItemText(dlg,410,L"");
+    SendDlgItemMessage(dlg,658,PBM_SETPOS,0,0);
+    package_lock(dlg,TRUE);
+    SetTimer(dlg,32,100,NULL);
+}
+
+static void package_tick(HWND dlg) {
+    int percent=0,code=package_poll(&percent);
+    int action=managing;
+    if (code==MODEL_BUSY) {
+        WCHAR status[96];
+        swprintf(status,COUNT(status),L"Скачиваю · %d %%",percent);
+        SetDlgItemText(dlg,655,action==PACKAGE_REMOVE?L"Удаляю…":
+            action==PACKAGE_CHECK || percent>=95?L"Проверяю модель…":status);
+        SendDlgItemMessage(dlg,658,PBM_SETPOS,percent,0);
+        return;
+    }
+    KillTimer(dlg,32);
+    managing=-1;
+    package_lock(dlg,FALSE);
+    const WCHAR *note;
+    switch (code) {
+        case MODEL_OK:
+            note=action==PACKAGE_REMOVE?L"Модель удалена.":action==PACKAGE_CHECK?
+                L"Файлы проверены. Движок открыл модель.":L"Готово. Нажмите «Сохранить», чтобы диктовать локально.";
+            break;
+        case MODEL_CANCEL: note=L"Загрузка отменена."; break;
+        case MODEL_HASH: note=L"Контрольная сумма не совпала. Удалите пакет и скачайте заново."; break;
+        case MODEL_NETWORK: note=L"Не удалось скачать пакет. Проверьте доступ к Hugging Face и повторите."; break;
+        case MODEL_FORMAT: note=L"Движок не смог открыть модель. Проверьте версию приложения."; break;
+        default: note=L"Проверьте файлы модели, свободное место и права на папку."; break;
+    }
+    SetDlgItemText(dlg,410,note);
+}
+
 static void page(HWND dlg,BOOL servers) {
     services=servers;
+    BOOL offline=choosing_local(dlg);
     for (HWND h=GetWindow(dlg,GW_CHILD);h;h=GetWindow(h,GW_HWNDNEXT)) {
         int id=GetDlgCtrlID(h);
         if (id==1 || id==2 || id==410 || id==423 || id==430 || id==431 || id==600) continue;
         BOOL server=(id>=200 && id<400 && id!=206 && id!=207) || (id>=641 && id<=650);
-        ShowWindow(h,server==servers?SW_SHOWNA:SW_HIDE);
+        BOOL visible=server==servers;
+        if (id>=651 && id<=658) visible=servers && offline;
+        if (servers && offline && ((id>=642 && id<=646) || (id>=201 && id<=209))) visible=FALSE;
+        ShowWindow(h,visible?SW_SHOWNA:SW_HIDE);
     }
+    if (servers && offline) package_status(dlg);
+    else if (!loading) EnableWindow(GetDlgItem(dlg,210),TRUE);
     InvalidateRect(GetDlgItem(dlg,430),NULL,FALSE);
     InvalidateRect(GetDlgItem(dlg,431),NULL,FALSE);
 }
@@ -363,20 +529,43 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         WCHAR hold[160]; hold_label(hold,COUNT(hold));
         SetDlgItemText(dlg,425,hold);
         previous=profile; committed=FALSE;
+        SendDlgItemMessage(dlg,641,CB_ADDSTRING,0,(LPARAM)L"ASR · Сервер");
+        SendDlgItemMessage(dlg,641,CB_ADDSTRING,0,(LPARAM)L"ASR · На устройстве");
+        for (size_t i=0;i<local_count;i++) SendDlgItemMessage(dlg,652,CB_ADDSTRING,0,(LPARAM)local_models[i].label);
         for (int i=0;i<3;i++) SendDlgItemMessage(dlg,423,CB_ADDSTRING,0,(LPARAM)profile_names[i]);
         SendDlgItemMessage(dlg,423,CB_SETCURSEL,profile,0);
         EnableWindow(GetDlgItem(dlg,423),!failed_count());
         fill_profile(dlg);
         CheckDlgButton(dlg, 401, startup_enabled());
         page(dlg,FALSE);
-        if (!*config.url) SetDlgItemText(dlg,410,L"Сначала укажите адрес ASR на вкладке «Серверы и модели».");
+        if (!*config.url) SetDlgItemText(dlg,410,L"Выберите способ распознавания на вкладке «Серверы и модели».");
         return TRUE;
     }
     if (theme_dialog(msg,w)) return theme_dialog(msg,w);
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK || w==(services?431:430)); return TRUE; }
+    if (msg==WM_TIMER && w==32 && managing>=0) { package_tick(dlg); return TRUE; }
     if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
+        if (id==641 && HIWORD(w)==CBN_SELCHANGE) {
+            stop_lookup(dlg);
+            BOOL offline=choosing_local(dlg);
+            CheckDlgButton(dlg,306,offline?local.edit:server_edit);
+            SetDlgItemText(dlg,410,L"");
+            page(dlg,TRUE);
+            return TRUE;
+        }
+        if (id==652 && HIWORD(w)==CBN_SELCHANGE) {
+            languages(dlg,local.lang);
+            package_status(dlg);
+            SetDlgItemText(dlg,410,L"");
+            return TRUE;
+        }
+        if (id==306 && HIWORD(w)==BN_CLICKED) package_status(dlg);
+        if ((id==656 || id==210) && choosing_local(dlg) && HIWORD(w)==BN_CLICKED) {
+            manage_package(dlg,id==210);
+            return TRUE;
+        }
         if (id==430 || id==431) {
             if (services!=(id==431)) { end_test(dlg); page(dlg,id==431); }
             return TRUE;
@@ -388,6 +577,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
                 profile=(DWORD)next;
                 load_profile();
                 fill_profile(dlg);
+                page(dlg,services);
                 SetDlgItemText(dlg,410,L"Выбран другой профиль. Нажмите «Сохранить» для переключения.");
             }
             return TRUE;
@@ -420,7 +610,7 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         if (id == IDCANCEL || (id == IDOK && save(dlg))) DestroyWindow(dlg);
     }
     if (msg == WM_CLOSE) { DestroyWindow(dlg); return TRUE; }
-    if (msg == WM_DESTROY) { end_test(dlg); stop_lookup(dlg); if (!committed && profile!=previous) { profile=previous; load_profile(); } settings_dialog = NULL; home_update(); }
+    if (msg == WM_DESTROY) { if (managing>=0) { package_cancel(); managing=-1; } end_test(dlg); stop_lookup(dlg); if (!committed && profile!=previous) { profile=previous; load_profile(); } settings_dialog = NULL; home_update(); }
     return FALSE;
 }
 
@@ -440,7 +630,7 @@ BOOL edit_settings(void) {
 int ow_preview(void) { return config.enabled && !(config.options & QUIET_MODE); }
 
 uint64_t ow_option(int which, char *out, size_t cap) {
-    const WCHAR *value = which==6?command_source():which==7?(export_format()==4?L"speakers":L""):which==5?instructions_for(result_window()):which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
+    const WCHAR *value = which==8?(local_selected(&config)?L"local":L""):which==6?command_source():which==7?(export_format()==4 && !local_selected(&config)?L"speakers":L""):which==5?instructions_for(result_window()):which==3?probe.model:which==4?probe.language:which == 2 ? (editor.enabled ? editor.model : L"") :
         which == 1 ? config.language : (*config.url ? config.model : L"");
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, out, (int)cap, NULL, NULL);
     return n > 0 ? (uint64_t)n - 1 : 0;

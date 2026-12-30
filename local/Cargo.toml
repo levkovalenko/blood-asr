@@ -1,0 +1,17 @@
+[package]
+name = "blood_local"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+tinyasr = { path = "../out/tinyasr" }
+flate2 = "1.1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"

@@ -33,6 +33,9 @@ void preferences_init(void) {
 }
 BOOL dark_theme(void) { return !!prefs.dark; }
 int export_format(void) { return (int)min(5u,prefs.format); }
+void local_dictionary(char *out,int cap) {
+    if (!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,prefs.rules,-1,out,cap,NULL,NULL)) out[0]=0;
+}
 int parallelism(void) { return 1+(int)min(2u,prefs.workers); }
 
 const WCHAR *instructions_for(HWND h) {

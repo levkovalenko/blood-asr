@@ -1,6 +1,7 @@
 // Separate Windows-only UI fixture, never linked into the distributed client.
 #include "../win/platform.h"
 #include "../win/chord.h"
+#include "../win/local.h"
 extern BOOL test_primary(WORD key,BOOL persist);
 #include <commctrl.h>
 #include <stdio.h>
@@ -140,6 +141,24 @@ int main(int argc, char **argv) {
     SendDlgItemMessage(settings_dialog,431,BM_CLICK,0,0);
     CHECK(IsWindowVisible(GetDlgItem(settings_dialog,201)) && !IsWindowVisible(GetDlgItem(settings_dialog,425)));
     snapshot(settings_dialog,"servers.bmp");
+    HWND settings=settings_dialog;
+    CHECK(local_count==1 && find_local(L"tinyasr-en-ru-uk")==local_models && !find_local(L"unknown"));
+    CHECK(local_language(local_models,L"ru")==0 && local_language(local_models,L"auto")<0);
+    CHECK(!local_installed(local_models));
+    SendDlgItemMessage(settings,641,CB_SETCURSEL,1,0);
+    SendMessage(settings,WM_COMMAND,MAKEWPARAM(641,CBN_SELCHANGE),0);
+    CHECK(IsWindowVisible(GetDlgItem(settings,652)) && !IsWindowVisible(GetDlgItem(settings,201)));
+    CHECK(!IsWindowVisible(GetDlgItem(settings,204)) && !IsDlgButtonChecked(settings,306));
+    CHECK(SendDlgItemMessage(settings,652,CB_GETCOUNT,0,0)==1);
+    CHECK(SendDlgItemMessage(settings,654,CB_GETCOUNT,0,0)==3);
+    CHECK(!IsWindowEnabled(GetDlgItem(settings,210)) && IsWindowEnabled(GetDlgItem(settings,656)));
+    SendDlgItemMessage(settings,IDOK,BM_CLICK,0,0);
+    CHECK(IsWindow(settings) && !local_installed(local_models));
+    snapshot(settings,"local.bmp");
+    SendDlgItemMessage(settings,641,CB_SETCURSEL,0,0);
+    SendMessage(settings,WM_COMMAND,MAKEWPARAM(641,CBN_SELCHANGE),0);
+    CHECK(IsWindowVisible(GetDlgItem(settings,201)) && !IsWindowVisible(GetDlgItem(settings,652)));
+    puts("PASS: local catalog, languages, offline defaults, missing pack and switch back without downloading");
     extern int test_cues(void);
     CHECK(test_cues());
     puts("PASS: PTT directly in settings, switch tabs, preview and sounds on, distinct bounded PCM cues");

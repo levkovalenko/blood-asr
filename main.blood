@@ -58,6 +58,9 @@ fn begin() -> Session needs { Desktop } {
 }
 
 fn send(s: Session, from: u64, preview: bool) -> bool needs { Desktop } {
+    if option(8) == "local" {
+        return Desktop.submit(if preview { 0 } else { 1 }, "pcm16", s.pcm.view_range(from, s.pcm.len())) != 0
+    }
     let speakers = s.file && option(7) == "speakers"
     let body = audio_body(s.pcm.view_range(from, s.pcm.len()), s.model, s.lang, preview, speakers)
     Desktop.submit(if preview { 0 } else { 1 }, BOUNDARY, body) != 0
@@ -193,6 +196,8 @@ fn commit_text(mut s: Session, mut history: History, text: str, warning: str) ne
 }
 
 fn failure(stage: str, code: i32) -> str {
+    if code == -2 { return "$stage · проверьте локальную модель в настройках" }
+    if code == -3 { return "$stage · ошибка локального распознавания" }
     if code == 200 { return "$stage · нет пригодного текста" }
     if code == 401 || code == 403 { return "$stage · HTTP $code · проверьте ключ и доступ" }
     if code == 404 { return "$stage · HTTP 404 · проверьте URL и имя модели на сервере" }

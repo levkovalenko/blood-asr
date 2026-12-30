@@ -1,0 +1,38 @@
+#include "local.h"
+
+extern void *blood_tiny_open(const ModelBytes *,size_t);
+extern void blood_tiny_close(void *);
+extern size_t blood_tiny_run(const void *,const char *,const char *,const BYTE *,size_t,int,
+                             AbortCheck,void *,BYTE *,size_t);
+static const LocalEngine tiny={blood_tiny_open,blood_tiny_close,blood_tiny_run};
+
+#define TG L"https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/"
+static const ModelFile tg_files[]={
+    {L"en-ru-uk.tzf.gz", TG L"en-ru-uk.tzf.gz",33400935,"5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"},
+    {L"silero_vad.onnx.gz", TG L"silero_vad.onnx.gz",1936861,"4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+};
+static const ModelLanguage tg_languages[]={{L"ru",L"Русский"},{L"en",L"English"},{L"uk",L"Українська"}};
+
+// IDs are stable across catalog reordering and become per-package directory names.
+// Adding another engine does not require changing the dialog or the HTTP transport.
+#ifdef BLOOD_LOCAL_FIXTURE
+extern const LocalEngine test_engine;
+static const ModelFile fixture[]={{L"test.bin",L"",4,"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}};
+#endif
+const LocalModel local_models[]={
+    {L"tinyasr-en-ru-uk",L"TinyASR · Telegram",&tiny,tg_languages,COUNT(tg_languages),tg_files,COUNT(tg_files)},
+#ifdef BLOOD_LOCAL_FIXTURE
+    {L"fixture",L"Test fixture",&test_engine,tg_languages,COUNT(tg_languages),fixture,COUNT(fixture)}
+#endif
+};
+const size_t local_count=COUNT(local_models);
+
+const LocalModel *find_local(const WCHAR *id) {
+    for (size_t i=0;i<local_count;i++) if (!wcscmp(local_models[i].id,id)) return &local_models[i];
+    return NULL;
+}
+int local_language(const LocalModel *m,const WCHAR *lang) {
+    if (m) for (size_t i=0;i<m->language_count;i++) if (!wcscmp(m->languages[i].code,lang)) return (int)i;
+    return -1;
+}
+BOOL local_selected(const Settings *s) { return !wcsncmp(s->url,L"local:",6); }

@@ -1,4 +1,5 @@
 #include "decoder.h"
+#include "local.h"
 #include "segments.h"
 #include "voices.h"
 #include <commdlg.h>
@@ -76,7 +77,7 @@ typedef struct { uint8_t *pcm; int bytes,slot; } Ahead;
 static Ahead ahead[2];
 static int loaded,claim,terminal;
 static BOOL decoder_finished;
-BOOL prefetch_ready(void) { return source && !decoder_finished && loaded<parallelism()-1 && decoder_ready(source); }
+BOOL prefetch_ready(void) { return !local_selected(&config) && source && !decoder_finished && loaded<parallelism()-1 && decoder_ready(source); }
 int claim_prefetch(void) { int id=claim; claim=0; return id; }
 int ow_prefetch(uint8_t *buf,size_t cap) {
     if (!prefetch_ready() || cap<BLOCK_BYTES) return 0;
@@ -223,6 +224,11 @@ int ow_select_file(void) {
     }
     if (panel) DestroyWindow(panel);
     format=export_format();
+    if (format==4 && local_selected(&config)) {
+        next_name=NULL;
+        MessageBox(NULL,L"Для локальной модели выберите «Спикеры · локально» или текстовый формат в словаре.",TITLE,MB_ICONINFORMATION);
+        return 0;
+    }
     with_editor = editor.enabled;
     uint64_t resume=resume_at(input);
     if (!choose_output(input)) { next_name=NULL; return 0; }

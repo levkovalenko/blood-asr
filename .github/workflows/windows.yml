@@ -2,10 +2,15 @@ name: Windows x64
 
 on:
   push:
-    branches: [master]
+    branches: [master, feature/local-asr]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      whisper_test:
+        description: Download Whisper Tiny English for the optional remote protocol test
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -171,6 +176,7 @@ jobs:
           python -u ../../tests/dictation.py
           if ($LASTEXITCODE) { throw 'Dictation failed' }
       - name: Recognize test speech with Whisper on CPU
+        if: github.event_name == 'workflow_dispatch' && inputs.whisper_test
         timeout-minutes: 4
         shell: pwsh
         working-directory: out/ui

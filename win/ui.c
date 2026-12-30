@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "local.h"
 #include "resource_ids.h"
 #include <shellapi.h>
 #include <commctrl.h>
@@ -311,7 +312,7 @@ static void paint_overlay(HWND h) {
         draw_box(mem,(RECT){18,126,r.right-18,127},RGB(62,50,64),0);
         const WCHAR *hint=tone==1?(paused?L"Звук на паузе":no_signal?L"Проверьте микрофон":
             voice_command()?L"Голосовая правка":shortcut_action(recording_id)==HOLD_START?L"Отпустите клавишу для отправки":
-            has_preview?L"Черновик":!config.enabled?L"Превью выключено":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":L"Жду ответ сервера"):
+            has_preview?L"Черновик":!config.enabled?L"Превью выключено":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":local_selected(&config)?L"Распознаю локально":L"Жду ответ сервера"):
             tone==3?L"Проверьте запись":L"BloodASR";
         // Preserve the last successful draft, even if a later preview fails.
         BOOL notice=tone==1 && !paused && live_notice && has_preview;
@@ -378,6 +379,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (l == WM_LBUTTONUP) send_command(OPEN_HOME);
         return 0;
     case WM_TIMER:
+        if (w==96) { local_release(FALSE); return 0; }
         if (w==93) {
             standby_tick(!phase && !settings_dialog && !modal);
             if (extras.learn) learn_tick();
@@ -615,6 +617,7 @@ int ow_open(void) {
     history_init();
     startup_status("loading-settings", 0);
     BOOL configured = load_settings();
+    SetTimer(window,96,15000,NULL);
     update_auto(window);
     if (extras.preroll || extras.learn) SetTimer(window,93,100,NULL);
     icon.cbSize = sizeof icon;

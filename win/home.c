@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "local.h"
 #include "resource_ids.h"
 #include <commctrl.h>
 #include <stdio.h>
@@ -307,9 +308,9 @@ static void banner(HDC dc,int w) {
         tip=L"Включите панель в настройках диктовки.";
     } else if (!*config.url) {
         title=L"Подключите распознавание";
-        tip=L"Добавьте сервер и выберите модель Whisper";
+        tip=L"Выберите сервер или модель на устройстве";
     } else {
-        title=L"Готов к диктовке";
+        title=local_selected(&config)?L"Локальная диктовка":L"Готов к диктовке";
         if (primary_assigned()) swprintf(hint,COUNT(hint),L"%ls в любом поле ввода. Ещё раз для остановки.",shortcut_label);
         else if (shortcuts_ready()) tip=L"Используйте назначенные клавиши или кнопку «Диктовать».";
         else tip=L"Нажмите «Назначить» или «Push-to-Talk» для выбора клавиш.";
@@ -344,7 +345,7 @@ static void paint(HWND h,HDC dc) {
         WCHAR tip[220];
         if (searching) wcscpy(tip,L"Попробуйте другой запрос");
         else if (off) wcscpy(tip,L"Сохранение можно включить в настройках");
-        else if (!*config.url) wcscpy(tip,L"Подключите сервер распознавания в настройках");
+        else if (!*config.url) wcscpy(tip,L"Выберите распознавание в настройках");
         else if (primary_assigned()) swprintf(tip,COUNT(tip),L"Нажмите %ls в любом текстовом поле или откройте файл",shortcut_label);
         else wcscpy(tip,L"Начните диктовку или откройте файл");
         label(dc,normal,tip,10,y+24,w-20,30,SUB,CENTER);
@@ -357,10 +358,10 @@ static void paint(HWND h,HDC dc) {
     else if (recovery_available()) wcscpy(info,L"Есть незавершённые записи   ·   Ещё → Восстановить");
     else if (extras.preroll) wcscpy(info,L"Предзапись включена   ·   400 мс");
     else if (save_error) wcscpy(info,L"Не удалось сохранить запись в истории");
-    else if (!ready) wcscpy(info,L"Укажите сервер ASR в настройках");
+    else if (!ready) wcscpy(info,L"Выберите модель ASR в настройках");
     else swprintf(info,COUNT(info),L"%ls   ·   %ls   ·   %ls   ·   %ls",profile_label(),
         config.options & QUIET_MODE ? L"Скрытый режим" : config.enabled ? L"Превью включено":L"Превью выключено",
-        editor.enabled?L"ASR + LLM":L"ASR",config.model);
+        editor.enabled?L"ASR + LLM":L"ASR",local_selected(&config) && find_local(config.model)?find_local(config.model)->label:config.model);
     label(dc,small,info,47,r.bottom-46,w-457,46,save_error?RED:SUB,ONE);
 
 }

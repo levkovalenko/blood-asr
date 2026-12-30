@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "version.h"
+#include "local.h"
 #include <process.h>
 
 // One preview, one foreground job and one model lookup. Only the UI thread touches slots.
@@ -16,13 +17,16 @@ typedef struct {
     DWORD used;
     int status;
     DWORD error,elapsed;
-    BOOL llm;
+    BOOL llm,local;
+    char rules[12288];
 } Job;
 static Job *jobs[5];
 
 static BOOL canceled(Job *job) {
     return InterlockedCompareExchange(&job->canceled, 0, 0) != 0;
 }
+
+static int aborted(void *opaque) { return canceled(opaque); }
 
 static unsigned __stdcall perform(void *opaque) {
     Job *j = opaque;
@@ -33,6 +37,12 @@ static unsigned __stdcall perform(void *opaque) {
     DWORD status = 0, bytes = sizeof status;
     int timeout = j->preview ? 10000 : 60000;
     ULONGLONG start=GetTickCount64(),until = start + timeout;
+    if (j->local) {
+        j->status=local_run(find_local(j->settings.model),j->settings.language,j->rules,
+                            j->body,j->length,j->preview,aborted,j,j->response,&j->used,sizeof j->response);
+        SecureZeroMemory(j->rules,sizeof j->rules);
+        goto end;
+    }
     if (!parse_url(&j->settings, &ep) || canceled(j)) goto end;
     session = WinHttpOpen(APP_USER_AGENT, WINHTTP_ACCESS_TYPE_NO_PROXY,
                           NULL, NULL, 0);
@@ -102,6 +112,10 @@ void cancel_requests(void) {
 }
 
 static int launch(int slot, const Settings *endpoint, const char *boundary, size_t len, const uint8_t *data, size_t size) {
+    if (slot<0 || slot>=(int)COUNT(jobs)) return 0;
+    BOOL pcm=len==5 && !memcmp(boundary,"pcm16",5);
+    // Fail closed on a stale mode snapshot. Raw PCM is never an HTTP body.
+    if (pcm!=local_selected(endpoint) || (pcm && (slot==2 || !size || size%2))) return 0;
     response_ready(slot);
     if (jobs[slot] || len > 70 || size > 10000000) return 0;
     Job *j = calloc(1, sizeof *j);
@@ -111,6 +125,8 @@ static int launch(int slot, const Settings *endpoint, const char *boundary, size
         if (!j->body) { free(j); return 0; }
         memcpy(j->body, data, size);
     }
+    j->local=pcm;
+    if (pcm) local_dictionary(j->rules,sizeof j->rules);
     j->catalog = slot == 2 && !size;
     j->llm = !len && !j->catalog;
     j->length = (DWORD)size;
@@ -141,7 +157,8 @@ int ow_receive(int slot, uint8_t *out, size_t cap, uint64_t *size) {
     int code = j->status;
     if (slot!=2) record_latency(slot,j->llm,j->elapsed);
     if (slot!=2 && !file_active()) {
-        trace_stage(j->llm?"llm.http":j->preview?"preview.http":"asr.http",(DWORD)code);
+        if (j->local) trace_stage(j->preview?"preview.local":"asr.local",code==200?200:0);
+        else trace_stage(j->llm?"llm.http":j->preview?"preview.http":"asr.http",(DWORD)code);
         if (!code) trace_stage("winhttp.error",j->error);
     }
     if (code == 200 && j->used <= cap) {

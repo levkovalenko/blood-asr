@@ -706,6 +706,56 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 chord(27)
                 wait("Escape keeps old binding",lambda:not visible(picker) and "Левый Shift" in txt(ctrl(home,620)))
                 set_key((120,),"F9",1)
+
+                # No model downloads. The second model exists ONLY in this fixture.
+                server_calls=len(calls)
+                def services():
+                    post(ctrl(home,612),245,0,0)
+                    d=wait("ASR settings",lambda:dialog("BloodASR    /    Настройки"))
+                    post(ctrl(d,431),245,0,0)
+                    wait("engine selector",lambda:visible(ctrl(d,641)))
+                    return d
+                def choose(d,id,index):
+                    assert send(ctrl(d,id),0x14e,index,0)==index
+                    send(d,0x111,id|0x10000,ctrl(d,id))
+                dlg=services()
+                prior_url=txt(ctrl(dlg,201))
+                prior_name=txt(ctrl(dlg,202))
+                assert prior_url and prior_name
+                choose(dlg,641,1)
+                assert visible(ctrl(dlg,652)) and not visible(ctrl(dlg,201))
+                assert not send(ctrl(dlg,306),240,0,0)
+                data=Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"Models"/"fixture"/"test.bin"
+                data.parent.mkdir(parents=True,exist_ok=True)
+                data.write_bytes(b"oops")
+                choose(dlg,652,1)
+                choose(dlg,654,2)
+                post(ctrl(dlg,210),245,0,0)
+                wait("bad local checksum rejected",lambda:"сумма" in txt(ctrl(dlg,410)))
+                data.write_bytes(b"test")
+                post(ctrl(dlg,210),245,0,0)
+                wait("local fixture opens",lambda:"открыл" in txt(ctrl(dlg,410)))
+                post(ctrl(dlg,1),245,0,0)
+                wait("save local ASR",lambda:not visible(dlg))
+                focus(home)
+                time.sleep(.25)
+                key(120,0,0,0)
+                try:
+                    wait("local PTT",lambda:visible(panel) and txt(ctrl(home,610))=="Завершить")
+                    wait("offline preview without HTTP",lambda:"preview.local=200" in diag.read_text("ascii"))
+                finally:
+                    key(120,0,2,0)
+                wait("offline final without HTTP",lambda:"asr.local=200" in diag.read_text("ascii"))
+                wait("local delivery complete",lambda:txt(ctrl(home,610))=="Диктовать")
+                assert len(calls)==server_calls
+                dlg=services()
+                assert visible(ctrl(dlg,652)) and send(ctrl(dlg,654),0x147,0,0)==2
+                choose(dlg,641,0)
+                assert (txt(ctrl(dlg,201)),txt(ctrl(dlg,202)))==(prior_url,prior_name)
+                post(ctrl(dlg,1),245,0,0)
+                wait("restore prior server",lambda:not visible(dlg))
+                data.unlink()
+                print("PASS: mock engine, real Windows PTT, preview, offline final, original server restored")
         finally:
             if target.poll() is None: target.terminate()
             target.wait()
