@@ -22,7 +22,7 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 ## Local ASR in 0.7.2
 
-<img src="assets/languages.png" width="790" alt="Selecting Russian + English with TinyASR in the Windows settings">
+<img src="assets/languages.png" width="790" alt="Automatic selection between Russian and English with TinyASR on Windows">
 
 Open **Настройки → Серверы и модели → ASR · На устройстве** and choose **TinyASR · Telegram**. Use **Русский + English · бета** for English phrases in Russian dictation or **Авто · RU / EN** to classify speech between pauses. Short terms and transitions can be misidentified. You can also select Russian or English as a fixed language. Existing installations reuse the same TinyASR files.
 

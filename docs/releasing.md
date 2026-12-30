@@ -5,7 +5,7 @@
 1. Review the source and GitHub Actions changes. Check the version in `package.blood`, the user guides and the signing disclosure. Use a clean commit on the default branch. Keep `SIGNPATH_ENABLED` unset for an unsigned preview.
 2. Run `bash scripts/ci.sh` on Linux. For offline toolchain reuse, pass an absolute path to a directory containing the pinned archives named `blood.tgz` and `llvm.tar.xz`. Their hashes are always checked.
 3. A pull request or push to `master` runs Linux tests and Windows metadata and launch tests. For unsigned builds the Windows worker uses Inno Setup 6 to build a per-user installer and checks the wizard, installation, shortcut, installed client and removal. Test the unsigned build on a clean Windows x64 machine with dummy credentials and a test endpoint. Verify microphone start, stop and cancel, the ASR preview, LLM failure, focus changes, files over five minutes, quiet mode, startup and removal. Record working set if reporting memory usage.
-4. After review, push the matching tag, for example `v0.7.1`. The workflow prepares a draft prerelease with one downloadable file and the SHA-256 digest in the release notes. Unsigned previews attach BloodASR-Setup.exe. The separate signing workflow can sign the portable executable only, so signed drafts use a single portable ZIP with license notices. A tag itself is public. Artifacts from public CI runs may also be downloadable.
+4. After review, push the matching tag, for example `v0.7.2`. The workflow prepares a draft prerelease with one downloadable file and the SHA-256 digest in the release notes. Unsigned previews attach BloodASR-Setup.exe. The separate signing workflow can sign the portable executable only, so signed drafts use a single portable ZIP with license notices. A tag itself is public. Artifacts from public CI runs may also be downloadable.
 5. Review the draft, its policy links and the actual EXE before publishing. Retain the unsigned label for an unsigned release.
 6. Download the public installer and compare its SHA-256 with the tested build. Only after the download is public, update `updates/windows-x64.txt` on master with the version number and the lowercase SHA-256 on separate lines. The updater expects `BloodASR-Setup.exe` on a matching version tag.
 
@@ -19,13 +19,13 @@ Read the [conditions](https://signpath.org/terms) and [application](https://sign
 |---|---|
 | Project name | BloodASR |
 | Repository and homepage | [levkovalenko/blood-asr](https://github.com/levkovalenko/blood-asr) |
-| Download page | [BloodASR v0.7.1, unsigned](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.1) |
-| Build system | [GitHub Actions, verified preview build](https://github.com/levkovalenko/blood-asr/actions/runs/52721488534) |
+| Download page | [BloodASR v0.7.2, unsigned](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.2) |
+| Build system | [GitHub Actions, verified preview build](https://github.com/levkovalenko/blood-asr/actions/runs/52732985488) |
 | Privacy policy | [PRIVACY.md](https://github.com/levkovalenko/blood-asr/blob/master/PRIVACY.md) |
 | License | [MIT](https://github.com/levkovalenko/blood-asr/blob/master/LICENSE) |
 | Code signing policy | [Current status](https://github.com/levkovalenko/blood-asr#code-signing-policy) |
 
-Both the installer and client in the 0.7.1 preview are unsigned. Build logs document provenance. Provide separate evidence of adoption from genuine downloads and community feedback.
+Both the installer and client in the 0.7.2 preview are unsigned. Build logs document provenance. Provide separate evidence of adoption from genuine downloads and community feedback.
 
 Suggested tagline for the form
 
