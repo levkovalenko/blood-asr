@@ -239,7 +239,9 @@ unsafe extern "C" fn blood_tiny_run(
             append(&mut text, words);
         }
     } else {
-        let Some(words) = decode(&samples, language) else {
+        let Some(words) =
+            languages::recognize(&samples, language, preview != 0, |_, _| None, decode)
+        else {
             return 0;
         };
         append(&mut text, words);

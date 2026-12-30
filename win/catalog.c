@@ -13,8 +13,8 @@ static const ModelFile tg_files[]={
     {L"tinylid.bin.gz", TG L"tinylid.bin.gz",3877996,"40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"}
 };
 static const ModelLanguage tg_languages[]={
-    {L"ru",L"Русский",FALSE},{L"en",L"English",FALSE},{L"uk",L"Українська",FALSE},
-    {L"ru-en",L"Русский + English · бета",TRUE},{L"auto",L"Авто · RU / EN / UK",TRUE}
+    {L"ru",L"Русский",FALSE},{L"en",L"English",FALSE},
+    {L"ru-en",L"Русский + English · бета",TRUE},{L"auto",L"Авто · RU / EN",TRUE}
 };
 
 // IDs are stable across catalog reordering and become per-package directory names.

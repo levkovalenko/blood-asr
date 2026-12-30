@@ -126,6 +126,10 @@ static BOOL load_profile(void) {
     // A damaged local preference must never silently select an old network endpoint.
     if (r!=ERROR_SUCCESS || size!=sizeof local || local.model[COUNT(local.model)-1] ||
         local.lang[COUNT(local.lang)-1]) local=(LocalPrefs){.active=1};
+    // Retired local mode in 0.7.0/0.7.1. Preserve the package and offline
+    // preference without requiring a detector download or editing server settings.
+    if (!wcscmp(local.model,L"tinyasr-en-ru-uk") && !wcscmp(local.lang,L"uk"))
+        wcscpy(local.lang,L"ru");
     if (local.active) {
         const LocalModel *m=find_local(local.model);
         local_config(&config,m,local.lang);

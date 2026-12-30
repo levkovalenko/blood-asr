@@ -11,7 +11,7 @@ static size_t run_test(const void *handle,const char *lang,const char *rules,con
                        int preview,AbortCheck cancel,void *ctx,BYTE *out,size_t cap) {
     (void)rules;
     BOOL mixed=!strcmp(lang,"ru-en"),automatic=!strcmp(lang,"auto");
-    if (handle!=(mixed || automatic?&extended:&token) || (!mixed && !automatic && strcmp(lang,"uk")) || n<2000 || n%2 || !memcmp(pcm,"RIFF",4) || cancel(ctx)) return 0;
+    if (handle!=(mixed || automatic?&extended:&token) || (!mixed && !automatic && strcmp(lang,"en")) || n<2000 || n%2 || !memcmp(pcm,"RIFF",4) || cancel(ctx)) return 0;
     const char *json=preview?"{\"text\":\"Черновик\"}":"{\"text\":\"Проверка локального режима.\"}";
     if (!preview && mixed) json="{\"text\":\"Запусти Docker Compose.\"}";
     if (!preview && automatic) json="{\"text\":\"Вторая фраза. Next sentence.\"}";

@@ -108,6 +108,21 @@ int main(int argc, char **argv) {
         return test_update_download();
     }
     if (argc>1) return editor_child();
+    // Reproduce a v0.7.1 profile on a disposable runner without model files.
+    const WCHAR *prefs=L"Software\\BloodASR";
+    struct {
+        DWORD active,edit,preview,options;
+        WCHAR model[64],lang[16];
+    } legacy={1,0,1,INSERT_TEXT,L"tinyasr-en-ru-uk",L"uk"};
+    DWORD existing=0;
+    LONG prior=RegGetValue(HKEY_CURRENT_USER,prefs,L"LocalMainV1",RRF_RT_ANY,NULL,NULL,&existing);
+    CHECK(prior==ERROR_FILE_NOT_FOUND || prior==ERROR_PATH_NOT_FOUND);
+    CHECK(RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"LocalMainV1",REG_BINARY,&legacy,sizeof legacy)==ERROR_SUCCESS);
+    CHECK(!load_settings()); // Package missing, never select a remote endpoint.
+    CHECK(local_selected(&config) && !wcscmp(config.language,L"ru") && !wcscmp(config.model,legacy.model));
+    CHECK(config.enabled && config.options==INSERT_TEXT && local_missing());
+    CHECK(RegDeleteKeyValue(HKEY_CURRENT_USER,prefs,L"LocalMainV1")==ERROR_SUCCESS);
+    puts("PASS: prior TinyASR profile stays offline in Russian and preserves settings");
     CHECK(ow_open());
     HWND app=FindWindow(L"BloodASRHome",NULL), overlay=FindWindow(L"OWLiteWindow",L"BloodASR");
     CHECK(app && overlay && entry_count==0 && shortcut_action(1)==1);
@@ -143,14 +158,22 @@ int main(int argc, char **argv) {
     snapshot(settings_dialog,"servers.bmp");
     HWND settings=settings_dialog;
     CHECK(local_count==1 && find_local(L"tinyasr-en-ru-uk")==local_models && !find_local(L"unknown"));
-    CHECK(local_language(local_models,L"ru")==0 && local_language(local_models,L"auto")==4 && local_language(local_models,L"bogus")<0);
+    CHECK(local_language(local_models,L"ru")==0 && local_language(local_models,L"en")==1);
+    CHECK(local_language(local_models,L"ru-en")==2 && local_language(local_models,L"auto")==3);
+    CHECK(local_language(local_models,L"uk")<0 && local_language(local_models,L"bogus")<0);
+    CHECK(!local_download_size(local_models,L"uk") && !local_ready(local_models,L"uk"));
     CHECK(!local_installed(local_models));
     SendDlgItemMessage(settings,641,CB_SETCURSEL,1,0);
     SendMessage(settings,WM_COMMAND,MAKEWPARAM(641,CBN_SELCHANGE),0);
     CHECK(IsWindowVisible(GetDlgItem(settings,652)) && !IsWindowVisible(GetDlgItem(settings,201)));
     CHECK(!IsWindowVisible(GetDlgItem(settings,204)) && !IsDlgButtonChecked(settings,306));
     CHECK(SendDlgItemMessage(settings,652,CB_GETCOUNT,0,0)==1);
-    CHECK(SendDlgItemMessage(settings,654,CB_GETCOUNT,0,0)==5);
+    CHECK(SendDlgItemMessage(settings,654,CB_GETCOUNT,0,0)==4);
+    WCHAR auto_label[64];
+    CHECK(SendDlgItemMessage(settings,654,CB_GETLBTEXTLEN,3,0)<(LRESULT)COUNT(auto_label));
+    CHECK(SendDlgItemMessage(settings,654,CB_GETLBTEXT,3,(LPARAM)auto_label)>0);
+    CHECK(!wcscmp(auto_label,L"Авто · RU / EN"));
+    puts("PASS: exactly four modes, only Russian and English");
     CHECK(!IsWindowEnabled(GetDlgItem(settings,210)) && IsWindowEnabled(GetDlgItem(settings,656)));
     SendDlgItemMessage(settings,IDOK,BM_CLICK,0,0);
     CHECK(IsWindow(settings) && !local_installed(local_models));
@@ -158,12 +181,12 @@ int main(int argc, char **argv) {
     CHECK(local_download_size(local_models,L"ru")==35337796);
     CHECK(local_download_size(local_models,L"ru-en")==39215792);
     CHECK(local_download_size(local_models,L"auto")==39215792);
-    for (int i=3;i<=4;i++) {
+    for (int i=2;i<=3;i++) {
         SendDlgItemMessage(settings,654,CB_SETCURSEL,i,0);
         SendMessage(settings,WM_COMMAND,MAKEWPARAM(654,CBN_SELCHANGE),0);
         WCHAR title[96]; GetDlgItemText(settings,656,title,COUNT(title));
         CHECK(wcsstr(title,L"39,2") && !local_installed(local_models));
-        snapshot(settings,i==3?"mixed.bmp":"detect.bmp");
+        snapshot(settings,i==2?"mixed.bmp":"detect.bmp");
     }
     puts("PASS: fixed, bilingual and auto catalog sizes, selection does not fetch files");
     SendDlgItemMessage(settings,641,CB_SETCURSEL,0,0);

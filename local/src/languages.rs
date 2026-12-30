@@ -6,7 +6,6 @@ pub const AUTO: &str = "auto";
 pub const MIXED: &str = "ru-en";
 const RATE: usize = SAMPLE_RATE as usize;
 const PAIR: &[&str] = &["ru", "en"];
-const ALL: &[&str] = &["ru", "en", "uk"];
 
 // Split in the quiet interval between padded VAD ranges. Keep all samples,
 // including a possible short word the detector did not flag as a speech turn.
@@ -40,12 +39,16 @@ pub fn recognize(
     mut language: impl FnMut(&[f32], &'static [&'static str]) -> Option<(&'static str, f32)>,
     mut decode: impl FnMut(&[f32], &str) -> Option<Vec<Word>>,
 ) -> Option<Vec<Word>> {
-    if mode == AUTO {
-        let (lang, _) = language(samples, ALL)?;
-        return decode(samples, lang);
-    }
     if mode != MIXED {
-        return decode(samples, mode);
+        let lang = if mode == AUTO {
+            language(samples, PAIR)?.0
+        } else {
+            mode
+        };
+        if !PAIR.contains(&lang) {
+            return None;
+        }
+        return decode(samples, lang);
     }
     if preview {
         let lang = if matches!(language(samples, PAIR)?, ("en", p) if p >= 0.80) {
@@ -160,17 +163,13 @@ mod tests {
         assert_eq!(turns(121, &[]), [0..121]);
         let mut got = Vec::new();
         for r in cuts {
-            let expected = match r.start {
-                0 => "ru",
-                16000 => "en",
-                _ => "uk",
-            };
+            let expected = if r.start == 16000 { "en" } else { "ru" };
             let w = recognize(
                 &pcm[r],
                 AUTO,
                 false,
                 |_, allowed| {
-                    assert_eq!(allowed, ALL);
+                    assert_eq!(allowed, ["ru", "en"]);
                     Some((expected, 0.94))
                 },
                 |_, code| Some(words(code)),
@@ -178,7 +177,26 @@ mod tests {
             .unwrap();
             got.push(text(w));
         }
-        assert_eq!(got, ["ru", "en", "uk"]);
+        assert_eq!(got, ["ru", "en", "ru"]);
+    }
+    #[test]
+    fn only_ru_and_en_can_reach_decoder() {
+        for preview in [false, true] {
+            for mode in ["uk", "unknown", AUTO] {
+                let got = recognize(
+                    &[0.0; 200],
+                    mode,
+                    preview,
+                    |_, codes| {
+                        assert_eq!(mode, AUTO);
+                        assert_eq!(codes, ["ru", "en"]);
+                        Some(("uk", 0.99))
+                    },
+                    |_, _| panic!("unsupported language reached decoder"),
+                );
+                assert!(got.is_none());
+            }
+        }
     }
     #[test]
     fn russian_and_english_in_one_continuous_turn() {
@@ -255,8 +273,8 @@ mod tests {
         .unwrap();
         assert_eq!(text(got), "en");
         assert_eq!(
-            text(recognize(&pcm, "uk", false, |_, _| panic!(), |_, c| Some(words(c))).unwrap()),
-            "uk"
+            text(recognize(&pcm, "ru", false, |_, _| panic!(), |_, c| Some(words(c))).unwrap()),
+            "ru"
         );
         assert!(recognize(&pcm, MIXED, false, |_, _| None, |_, _| Some(words("hi"))).is_none());
     }

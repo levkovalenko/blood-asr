@@ -729,12 +729,12 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 data.parent.mkdir(parents=True,exist_ok=True)
                 data.write_bytes(bytes(3244))
                 choose(dlg,652,1)
-                choose(dlg,654,2)
+                choose(dlg,654,1)
                 post(ctrl(dlg,210),245,0,0)
                 wait("bad local checksum rejected",lambda:"сумма" in txt(ctrl(dlg,410)))
                 data.unlink()
                 choose(dlg,652,1)
-                choose(dlg,654,2)
+                choose(dlg,654,1)
                 post(ctrl(dlg,656),245,0,0)
                 wait("package worker installs a 3244-byte test WAV, no weights",
                      lambda:"Готово" in txt(ctrl(dlg,410)),45)
@@ -761,14 +761,14 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 close_progress(progress)
                 assert len(calls)==server_calls
                 dlg=services()
-                assert visible(ctrl(dlg,652)) and send(ctrl(dlg,654),0x147,0,0)==2
+                assert visible(ctrl(dlg,652)) and send(ctrl(dlg,654),0x147,0,0)==1
                 # Upgrade the already installed fixed language pack. Only a
                 # second test WAV should load. No model or detector weights.
                 added=data.with_name("test-lid.bin")
                 saved_stamp=data.stat().st_mtime_ns
-                for index, words in [(3,"Запусти Docker Compose."),(4,"Вторая фраза. Next sentence.")]:
+                for index, words in [(2,"Запусти Docker Compose."),(3,"Вторая фраза. Next sentence.")]:
                     choose(dlg,654,index)
-                    if index==3:
+                    if index==2:
                         assert "TinyLID" in txt(ctrl(dlg,656)) and not added.exists()
                         post(ctrl(dlg,1),245,0,0)
                         wait("missing optional detector blocks save",lambda:"Сначала" in txt(ctrl(dlg,410)))
@@ -791,7 +791,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                     assert send(ctrl(dlg,654),0x147,0,0)==index
                     print("PASS: persisted local mode, correct channel and no HTTP",index)
                 added.unlink()
-                choose(dlg,654,2)
+                choose(dlg,654,1)
                 assert "Удалить" in txt(ctrl(dlg,656))
                 choose(dlg,641,0)
                 assert (txt(ctrl(dlg,201)),txt(ctrl(dlg,202)))==(prior_url,prior_name)

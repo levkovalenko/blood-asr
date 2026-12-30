@@ -2,9 +2,9 @@
 
 # BloodASR
 
-**Windows x64 · Russian interface · Preview 0.7.1**
+**Windows x64 · Russian interface · Preview 0.7.2**
 
-**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.1/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.1) · Unsigned preview
+**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.2/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.2) · Unsigned preview
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
@@ -20,11 +20,11 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 <img src="assets/dark.png" width="850" alt="Local history in the dark theme with sample dictations">
 
-## Local ASR in 0.7.1
+## Local ASR in 0.7.2
 
 <img src="assets/languages.png" width="790" alt="Selecting Russian + English with TinyASR in the Windows settings">
 
-Open **Настройки → Серверы и модели → ASR · На устройстве** and choose **TinyASR · Telegram**. Use **Русский + English · бета** for English phrases in Russian dictation or **Авто · RU / EN / UK** to classify speech between pauses. Short terms and transitions can be misidentified. Fixed Russian, English and Ukrainian modes remain available.
+Open **Настройки → Серверы и модели → ASR · На устройстве** and choose **TinyASR · Telegram**. Use **Русский + English · бета** for English phrases in Russian dictation or **Авто · RU / EN** to classify speech between pauses. Short terms and transitions can be misidentified. You can also select Russian or English as a fixed language. Existing installations reuse the same TinyASR files.
 
 The download button retrieves the missing files from [Telegram on Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR). The base files total 35.3 MB. The two new modes share an optional 3.9 MB TinyLID detector. Each file is verified with SHA-256. Click **Сохранить** to apply. Switch back to **ASR · Сервер** to reuse your saved server configuration.
 
@@ -51,7 +51,7 @@ Version 0.2.2 introduced the name **BloodASR** and the executable `BloodASR.exe`
 
 ## Getting started with a server
 
-1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.1/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.7.1 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
+1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.2/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.7.2 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
 2. Select **Серверы и модели**. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
 4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. Click the shortcut in the header, hold your new combination together and release all keys to save. Use **Проверить микрофон** in settings to check the selected input locally. During recording, the mouth in the tray changes to a red microphone. Use **Esc** when available or cancel from the tray. The shortcut picker also supports hold-to-talk, a secondary toggle, repeat paste and voice editing of a selection in compatible native controls. Voice editing sends selected text to the configured LLM on explicit invocation.
@@ -71,7 +71,7 @@ Select **Словарь** to add phrase replacements, enable app-specific style 
 
 ## Code signing policy
 
-The 0.7.1 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
+The 0.7.2 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
 
 The repository owner reviews outside contributions and release drafts. Signing is disabled by default. If enabled for a future release, only a version tag can trigger an approval request. A failed request or an unexpected signer blocks the signed package. See the [privacy policy](PRIVACY.md).
 
@@ -82,7 +82,7 @@ Verify the installer from the download folder in PowerShell.
 Get-AuthenticodeSignature .\BloodASR-Setup.exe | Format-List Status, SignerCertificate
 ```
 
-Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.1). For this preview, the expected status is `NotSigned`.
+Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.2). For this preview, the expected status is `NotSigned`.
 
 ## Build and test
 
