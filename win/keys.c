@@ -103,7 +103,8 @@ static void label(const KeyChord *value,WCHAR *out,size_t cap) {
 void hold_label(WCHAR *s,size_t cap) {
     WCHAR value[100];
     label(&bindings[HOLD],value,COUNT(value));
-    swprintf(s,cap,L"Push-to-Talk  ·  %ls",enabled[HOLD]?value:L"Назначить");
+    swprintf(s,cap,L"Push-to-Talk  ·  %ls",enabled[HOLD]?value:
+        chord_size(&bindings[HOLD])?L"Занято":L"Назначить");
 }
 int shortcut_action(WPARAM id) {
     if (!choosing) for (int i=0;i<SLOTS;i++) if (enabled[i] && id==ids[i]) return actions[i];
@@ -227,7 +228,7 @@ static BOOL subset(KeyChord shorter,const KeyChord *longer) {
     }
     return includes_chord(longer,&shorter);
 }
-static BOOL install(const KeyChord *next) {
+static BOOL install(const KeyChord *next,UINT optional) {
     release_shortcut();
     UINT mods[SLOTS]={0},regular[SLOTS]={0};
     BOOL custom=FALSE;
@@ -265,25 +266,34 @@ static BOOL install(const KeyChord *next) {
         if (!monitor) return FALSE;
     } else {
         for (int i=0;i<SLOTS;i++) if (enabled[i]) {
-            if (!RegisterHotKey(receiver,(int)ids[i],MOD_NOREPEAT|mods[i],regular[i])) return FALSE;
+            if (!RegisterHotKey(receiver,(int)ids[i],MOD_NOREPEAT|mods[i],regular[i])) {
+                // A different application may now own one of the saved keys.
+                // Keep all other bindings usable, without overwriting the saved key.
+                if (!(optional & (1u<<i))) return FALSE;
+                enabled[i]=FALSE;
+                continue;
+            }
             registered[i]=TRUE;
         }
     }
     memcpy(bindings,next,sizeof bindings);
     label(&bindings[TOGGLE],shortcut_label,COUNT(shortcut_label));
-    if (!enabled[TOGGLE]) wcscpy(shortcut_label,L"Назначить");
+    if (!enabled[TOGGLE]) wcscpy(shortcut_label,chord_size(&bindings[TOGGLE])?L"Клавиши заняты":L"Назначить");
     return TRUE;
 }
 
 static BOOL apply(const KeyChord *next,BOOL persist) {
     KeyChord old[SLOTS];
     memcpy(old,bindings,sizeof old);
-    if (install(next) && (!persist ||
+    UINT optional=0;
+    for (int i=0;i<SLOTS;i++)
+        if (!enabled[i] && same_chord(&next[i],&old[i])) optional|=1u<<i;
+    if (install(next,optional) && (!persist ||
         RegSetKeyValue(HKEY_CURRENT_USER,prefs,store_name,REG_BINARY,next,sizeof bindings)==ERROR_SUCCESS)) {
         if (persist) { update_tooltip(); home_update(); }
         return TRUE;
     }
-    if (!install(old)) release_shortcut();
+    if (!install(old,~0u)) release_shortcut();
     return FALSE;
 }
 void init_shortcut(HWND h) {
@@ -301,7 +311,7 @@ void init_shortcut(HWND h) {
             next[i]=legacy((WORD)key);
         }
     }
-    apply(next,FALSE);
+    if (!install(next,~0u)) release_shortcut();
 }
 #ifdef BLOOD_NETWORK_FIXTURE
 BOOL test_primary(WORD key,BOOL persist) {
@@ -323,7 +333,8 @@ static void reset_capture(HWND dlg) {
     EnableWindow(GetDlgItem(dlg,413),chord_size(&bindings[purpose])!=0);
     WCHAR value[250],current[308];
     label(&bindings[purpose],value,COUNT(value));
-    swprintf(current,COUNT(current),L"Сейчас   ·   %ls",value);
+    swprintf(current,COUNT(current),L"%ls   ·   %ls",
+        !enabled[purpose] && chord_size(&bindings[purpose])?L"Занято другой программой":L"Сейчас",value);
     SetDlgItemText(dlg,414,current);
     SetDlgItemText(dlg,406,L"Нажмите нужные клавиши");
     SetDlgItemText(dlg,408,purpose==HOLD?

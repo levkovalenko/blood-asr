@@ -95,11 +95,12 @@ static void CALLBACK style_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     SetDlgItemText(d,801,L"север = Север\r\nсевер тест = ST");
     CheckDlgButton(d,804,!dark_theme());
     snapshot(d,"personal.bmp");
-    keybd_event(VK_F8,0,KEYEVENTF_KEYUP,0);
+    PostMessage(d,WM_COMMAND,IDOK,0);
 }
 
 int main(int argc, char **argv) {
     (void)argv;
+    setvbuf(stdout,NULL,_IONBF,0);
     CHECK(getenv("RUNNER_ENVIRONMENT") && !strcmp(getenv("RUNNER_ENVIRONMENT"),"github-hosted"));
     if (argc>1 && !strcmp(argv[1],"update-test")) {
         extern int test_update_download(void);
@@ -122,6 +123,14 @@ int main(int argc, char **argv) {
     DWORD bytes=sizeof saved;
     CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"ShortcutsV2",RRF_RT_REG_BINARY,NULL,saved,&bytes)==ERROR_SUCCESS);
     CHECK(bytes==sizeof saved && chord_size(&saved[0])==1 && contains_key(&saved[0],VK_F8));
+    release_shortcut();
+    CHECK(RegisterHotKey(app,77,MOD_NOREPEAT,VK_F8));
+    init_shortcut(overlay);
+    CHECK(!primary_assigned() && wcsstr(shortcut_label,L"заняты"));
+    CHECK(UnregisterHotKey(app,77));
+    init_shortcut(overlay);
+    CHECK(primary_assigned() && !wcscmp(shortcut_label,L"F8"));
+    puts("PASS: restore after occupied shortcut without losing the saved key");
     CHECK(test_primary(MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT),TRUE));
     SetDlgItemText(settings_dialog,405,shortcut_label);
     puts("PASS: native shortcut picker and saved key preference");
