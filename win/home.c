@@ -97,6 +97,12 @@ static void art(HDC dc,int id,int x,int y,int size) {
 
 static LRESULT CALLBACK hover_button(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     (void)id; (void)data;
+    // Auto-save can return to this same button within Windows' double-click
+    // interval. Owner-drawn buttons otherwise emit BN_DOUBLECLICKED, not a click.
+    if (msg==WM_LBUTTONDBLCLK) {
+        int control=GetDlgCtrlID(h);
+        if (control==HOTKEY_BUTTON || control==PTT || control==405 || control==425) msg=WM_LBUTTONDOWN;
+    }
     if (msg==WM_SETCURSOR) { SetCursor(LoadCursor(NULL,IDC_HAND)); return TRUE; }
     if (msg==WM_ERASEBKGND) return TRUE;
     if (msg==WM_MOUSEMOVE && hovered!=h) {
