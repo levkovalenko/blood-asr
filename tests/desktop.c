@@ -1,5 +1,7 @@
 // Separate Windows-only UI fixture, never linked into the distributed client.
 #include "../win/platform.h"
+#include "../win/chord.h"
+extern BOOL test_primary(WORD key,BOOL persist);
 #include <commctrl.h>
 #include <stdio.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d: %s (%lu)\n",__LINE__,#x,GetLastError()); exit(1); } } while(0)
@@ -57,13 +59,16 @@ static void CALLBACK try_shortcut(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     HWND d=FindWindow(L"#32770",L"Клавиши диктовки");
     CHECK(d && GetDlgItem(d,406));
     SetForegroundWindow(d);
-    SetFocus(GetDlgItem(d,406));
-    SendDlgItemMessage(d,406,WM_KEYDOWN,VK_F8,0);
+    CHECK(GetFocus()==GetDlgItem(d,406));
+    CHECK(!GetDlgItem(d,407) && !GetDlgItem(d,409) && !GetDlgItem(d,411));
+    CHECK(!IsWindowVisible(GetDlgItem(d,IDOK)));
+    keybd_event(VK_F8,0,0,0);
+    pump();
     WCHAR caption[60];
     GetDlgItemText(d,406,caption,COUNT(caption));
     CHECK(!wcscmp(caption,L"F8"));
     snapshot(d,"shortcut.bmp");
-    PostMessage(d,WM_COMMAND,IDOK,0);
+    keybd_event(VK_F8,0,KEYEVENTF_KEYUP,0);
 }
 
 static void CALLBACK extras_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
@@ -90,7 +95,7 @@ static void CALLBACK style_test(HWND h,UINT msg,UINT_PTR timer,DWORD time) {
     SetDlgItemText(d,801,L"север = Север\r\nсевер тест = ST");
     CheckDlgButton(d,804,!dark_theme());
     snapshot(d,"personal.bmp");
-    PostMessage(d,WM_COMMAND,IDOK,0);
+    keybd_event(VK_F8,0,KEYEVENTF_KEYUP,0);
 }
 
 int main(int argc, char **argv) {
@@ -103,20 +108,21 @@ int main(int argc, char **argv) {
     if (argc>1) return editor_child();
     CHECK(ow_open());
     HWND app=FindWindow(L"BloodASRHome",NULL), overlay=FindWindow(L"OWLiteWindow",L"BloodASR");
-    CHECK(app && overlay && entry_count==0 && is_shortcut(1));
+    CHECK(app && overlay && entry_count==0 && shortcut_action(1)==1);
     snapshot(app,"empty.bmp");
-    CHECK(bind_key(MAKEWORD('M',HOTKEYF_CONTROL|HOTKEYF_ALT),FALSE));
-    CHECK(!bind_key(MAKEWORD('V',HOTKEYF_CONTROL),FALSE));
-    CHECK(LOBYTE(current_key())=='M');
+    CHECK(test_primary(MAKEWORD('M',HOTKEYF_CONTROL|HOTKEYF_ALT),FALSE));
+    CHECK(!test_primary(MAKEWORD('V',HOTKEYF_CONTROL),FALSE));
+    CHECK(!wcscmp(shortcut_label,L"Ctrl + Alt + M"));
     puts("PASS: shortcut reassigned and bad key rejected");
     CHECK(ow_settings() && GetDlgItem(settings_dialog,201) && GetDlgItem(settings_dialog,301));
     CHECK(SetTimer(NULL,0,250,try_shortcut));
     choose_key(settings_dialog);
-    CHECK(current_key()==VK_F8);
-    DWORD hotkey=0,bytes=sizeof hotkey;
-    CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"DictationKey",RRF_RT_REG_DWORD,NULL,&hotkey,&bytes)==ERROR_SUCCESS);
-    CHECK(hotkey==current_key());
-    CHECK(bind_key(MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT),TRUE));
+    CHECK(!wcscmp(shortcut_label,L"F8"));
+    Chord saved[5]={0};
+    DWORD bytes=sizeof saved;
+    CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"ShortcutsV2",RRF_RT_REG_BINARY,NULL,saved,&bytes)==ERROR_SUCCESS);
+    CHECK(bytes==sizeof saved && chord_size(&saved[0])==1 && contains_key(&saved[0],VK_F8));
+    CHECK(test_primary(MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT),TRUE));
     SetDlgItemText(settings_dialog,405,shortcut_label);
     puts("PASS: native shortcut picker and saved key preference");
     CHECK(IsWindowVisible(GetDlgItem(settings_dialog,425)));

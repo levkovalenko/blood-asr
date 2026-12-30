@@ -202,9 +202,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             assert send(ctrl(picker,412),0x147,0,0)==1
             focus(picker)
             time.sleep(.15)
-            chord(120)
+            key(120,0,0,0)
             wait("capture F9 from dedicated button",lambda:txt(ctrl(picker,406))=="F9")
-            post(ctrl(picker,1),245,0,0)
+            key(120,0,2,0)
+            wait("auto save F9 on release",lambda:not visible(picker))
             wait("F9 on settings and dashboard",lambda:"F9" in txt(ctrl(dlg,425)) and "F9" in txt(ctrl(home,620)))
         post(ctrl(dlg,431),245,0,0)
         wait("switch to server settings",lambda:visible(ctrl(dlg,201)))
@@ -298,11 +299,15 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
             if action:
                 send(ctrl(picker,412),0x14e,action,0)
                 send(picker,273,412+(1<<16),ctrl(picker,412))
-            click(406,picker)
-            chord(*keys)
-            wait("capture "+label,lambda:txt(ctrl(picker,406))==label,3)
-            click(1,picker)
-            wait("apply "+label,lambda:not visible(picker) and (action or txt(ctrl(home,616))==label))
+            assert not any(ctrl(picker,i) for i in (407,409,411))
+            assert not visible(ctrl(picker,1))
+            for k in keys: key(k,0,0,0)
+            try:
+                wait("capture "+label,lambda:txt(ctrl(picker,406))==label,3)
+                assert visible(picker)
+            finally:
+                for k in reversed(keys): key(k,0,2,0)
+            wait("auto apply "+label,lambda:not visible(picker) and (action or txt(ctrl(home,616))==label))
         set_key((17,16),"Ctrl + Shift")
         chord(17,67)
         assert not visible(panel)
@@ -630,9 +635,13 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert send(ctrl(picker,412),0x147,0,0)==1
                 focus(picker)
                 time.sleep(.15)
-                chord(17,119)
+                key(17,0,0,0)
+                key(119,0,0,0)
                 wait("capture Ctrl + F8",lambda:txt(ctrl(picker,406))=="Ctrl + F8")
-                post(ctrl(picker,1),245,0,0)
+                key(119,0,2,0)
+                time.sleep(.1)
+                assert visible(picker),"saved before last release"
+                key(17,0,2,0)
                 wait("bind Ctrl + F8",lambda:"Ctrl + F8" in txt(ctrl(home,620)))
                 post(ctrl(home,612),245,0,0)
                 dlg=wait("sound settings",lambda:dialog("BloodASR    /    Настройки"))
@@ -657,6 +666,30 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 finally:
                     key(119,0,2,0)
                     key(17,0,2,0)
+                # No preset, secondary click or Apply. Each gesture uses normal Windows key events.
+                def check_hold(keys,label,reverse=True):
+                    set_key(keys,label,1)
+                    assert label in txt(ctrl(home,620))
+                    scenario.append("multi")
+                    order=list(reversed(keys)) if reverse else list(keys)
+                    try:
+                        for k in order[:-1]: key(k,0,0,0)
+                        time.sleep(.16)
+                        assert txt(ctrl(home,610))=="Диктовать","subset triggered dictation"
+                        key(order[-1],0,0,0)
+                        wait("start "+label,lambda:visible(panel) and txt(ctrl(home,610))=="Завершить")
+                        for _ in range(5): key(order[-1],0,0,0)
+                        time.sleep(.46)
+                        assert txt(ctrl(home,610))=="Завершить"
+                        key(order[0],0,2,0)
+                        wait("finish on first release "+label,lambda:txt(ctrl(home,610))=="Диктовать")
+                    finally:
+                        for k in order: key(k,0,2,0)
+                    wait("exactly one upload "+label,lambda:not scenario)
+                check_hold((17,16),"Ctrl + Shift")
+                check_hold((ord("A"),ord("S")),"A + S")
+                check_hold(tuple(range(65,75))," + ".join("ABCDEFGHIJ"))
+                check_hold((16,),"Левый Shift")
                 set_key((120,),"F9",1)
         finally:
             if target.poll() is None: target.terminate()

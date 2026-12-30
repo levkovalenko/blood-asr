@@ -103,8 +103,7 @@ void home_activity(int mode, const WCHAR *headline, const WCHAR *body);
 void send_command(int id);
 int copy_text(const WCHAR *value, int n);
 extern WCHAR shortcut_label[100];
-WORD current_key(void);
-BOOL bind_key(WORD key, BOOL persist);
+BOOL primary_assigned(void);
 void update_tooltip(void);
 void select_target(void);
 DWORD audio_ms(void);
@@ -118,7 +117,7 @@ BOOL style_check(HWND dlg, LPARAM lp);
 BOOL home_message(MSG *msg);
 void choose_key(HWND parent);
 void init_shortcut(HWND window);
-BOOL is_shortcut(WPARAM id);
+BOOL shortcuts_ready(void);
 void release_shortcut(void);
 void load_microphone(void);
 void list_microphones(HWND dlg);
@@ -127,7 +126,6 @@ int test_microphone(HWND dlg);
 void microphone_failure(WCHAR *out,size_t cap);
 void home_level(void);
 void trace_stage(const char *event,DWORD value);
-BOOL capture_registered(WPARAM id);
 
 #define RETRY_AUDIO 16
 #define DISCARD_AUDIO 17
@@ -157,7 +155,6 @@ BOOL has_signal(const uint8_t *p,size_t n);
 BOOL hold_pressed(void);
 int shortcut_action(WPARAM id);
 const WCHAR *recording_key(WPARAM id);
-void release_extra(void);
 const Settings *probe_settings(BOOL asr);
 const WCHAR *profile_label(void);
 void preferences_init(void);

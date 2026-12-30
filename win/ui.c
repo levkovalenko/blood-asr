@@ -372,9 +372,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case WM_MEASUREITEM: if (menu_measure(l)) return TRUE; break;
     case WM_DRAWITEM: if (menu_item(l)) return TRUE; break;
-    case WM_HOTKEY:
-        if (capture_registered(w)) return 0;
-        break;
     case TRAY_EVENT:
         if (modal) return 0;
         if (l == WM_RBUTTONUP) menu();
@@ -637,14 +634,13 @@ int ow_open(void) {
         startup_error(L"Не удалось добавить значок в трей.", "tray-error", GetLastError());
         return 0;
     }
-    if (!background || !configured || !is_shortcut(1)) {
+    if (!background || !configured) {
         startup_status("opening-home",0);
         if (!show_home()) {
             startup_error(L"Не удалось открыть историю.", "home-error",GetLastError());
             return 0;
         }
         startup_status("home-visible",0);
-        if (!is_shortcut(1)) MessageBox(NULL,L"Клавиши диктовки заняты. Нажмите «Выбрать клавиши» вверху окна.",TITLE,MB_ICONINFORMATION);
     } else {
         startup_status("background", 0);
     }
@@ -669,7 +665,6 @@ int ow_next(int next_phase) {
         }
         phase = next_phase;
     }
-    static DWORD last_toggle;
     static BOOL holding;
     if (phase!=1) holding=FALSE;
     MSG msg;
@@ -687,8 +682,6 @@ int ow_next(int next_phase) {
             if (key_action==1 || key_action==HOLD_START || key_action==EDIT_SELECTION ||
                 (msg.message == ACTION && msg.wParam == 1)) {
                 if (key_action==HOLD_START && phase==1) continue;
-                if (key_action==1 && last_toggle && (DWORD)(msg.time-last_toggle)<220) continue;
-                if (key_action==1) last_toggle=msg.time;
                 holding=key_action==HOLD_START;
                 if (!phase) trace_stage("start",msg.message==WM_HOTKEY?1:2);
                 if (!phase && (settings_dialog || !*config.url)) {
@@ -724,6 +717,10 @@ int ow_next(int next_phase) {
             }
             if (msg.message == WM_HOTKEY && msg.wParam == 2) return 3;
             if (msg.message == ACTION) {
+                if (msg.wParam==HOLD_STOP) {
+                    if (holding && phase==1) { holding=FALSE; select_target(); return 1; }
+                    continue;
+                }
                 if (msg.wParam==UPDATES || msg.wParam==IMPORT_URL || msg.wParam==UPDATE_READY) {
                     if (phase || settings_dialog || final_busy() || has_pending() || file_active()) {
                         if (msg.wParam==UPDATE_READY) SetTimer(window,95,1200,NULL);
@@ -917,7 +914,6 @@ void ow_close(void) {
     if (live) DestroyIcon(live);
     if (standby && standby != app_icon) DestroyIcon(standby);
     UnregisterHotKey(window, 2);
-    release_extra();
     release_shortcut();
     home_close();
     DeleteObject(subfont); DeleteObject(detailfont); DeleteObject(symbolfont);

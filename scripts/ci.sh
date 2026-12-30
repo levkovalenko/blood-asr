@@ -31,6 +31,8 @@ clang --version
 bash build.sh
 blood lint
 blood test --engine native
+cc -std=c17 -Wall -Wextra -Werror tests/chord.c -o out/chord
+out/chord
 bash tests/replay.sh
 mkdir -p "$work/bundle/licenses"
 cp out/WebRTC.txt "$work/bundle/licenses/"

@@ -1,310 +1,404 @@
 #include "platform.h"
-#include <commctrl.h>
+#include "chord.h"
 #include <stdio.h>
-#define HOT_WIN 16
-#define DEFAULT_KEY MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT)
-static HWND receiver, picker;
-static BOOL choosing;
-static const WCHAR prefs[]=L"Software\\BloodASR";
-static UINT active_id;
-static WORD bound, candidate;
-static WORD extra[4];
-static UINT extra_id[4];
-static int purpose,initial_purpose;
-static HHOOK side_hook;
-static const WCHAR *names[]={L"HoldKey",L"AlternateKey",L"PasteKey",L"EditKey"};
-static BOOL bind_extra(int slot,WORD key,BOOL persist);
-static WORD selected_key(void) { return purpose?extra[purpose-1]:current_key(); }
-int shortcut_action(WPARAM id) {
-    if (choosing || !id) return 0;
-    if (id==active_id || id==extra_id[1]) return 1;
-    if (id==extra_id[0]) return HOLD_START;
-    if (id==extra_id[2]) return PASTE_LAST;
-    if (id==extra_id[3]) return EDIT_SELECTION;
-    return 0;
-}
-static BYTE held(BOOL async);
-BOOL hold_pressed(void) {
-    BYTE required=HIBYTE(extra[0])&~HOTKEYF_EXT;
-    return (GetAsyncKeyState(LOBYTE(extra[0])) & 0x8000) && (held(TRUE)&required)==required;
-}
-void release_extra(void) {
-    if (side_hook) UnhookWindowsHookEx(side_hook);
-    for (int i=0;i<4;i++) if (extra_id[i]) UnregisterHotKey(receiver,(int)extra_id[i]);
-}
-static HHOOK modifier_hook;
 
+#define DEFAULT_KEY MAKEWORD(VK_SPACE,HOTKEYF_CONTROL|HOTKEYF_ALT)
+#define ANY_WIN 255
+#define CAPTURE_CHANGED (WM_APP+70)
+#define CAPTURE_READY (WM_APP+71)
+enum { TOGGLE, HOLD, SECOND, PASTE, EDIT, SLOTS };
+static const UINT ids[SLOTS]={1,41,42,43,44};
+static const int actions[SLOTS]={1,HOLD_START,1,PASTE_LAST,EDIT_SELECTION};
+static const WCHAR *names[SLOTS]={L"Начать и закончить",L"Push-to-Talk   ·   удержание",L"Второе сочетание",
+                                  L"Повторить вставку",L"Изменить выделение голосом"};
+static const WCHAR prefs[]=L"Software\\BloodASR",store_name[]=L"ShortcutsV2";
+static HWND receiver,picker;
+static HHOOK monitor;
+static Chord bindings[SLOTS],watched,pressed,consumed;
+static ChordMatch match[SLOTS];
+static BOOL registered[SLOTS],enabled[SLOTS],only_mods[SLOTS],prefix[SLOTS];
+static BOOL choosing,ready;
+static int purpose;
+static ChordCapture capture;
+static Chord candidate;
 WCHAR shortcut_label[100]=L"Выбрать клавиши";
 
-BOOL is_shortcut(WPARAM id) { return !choosing && active_id && id==active_id; }
-WORD current_key(void) { return bound ? bound : DEFAULT_KEY; }
-
-static BYTE modifier(UINT vk) {
-    switch (vk) {
-    case VK_LCONTROL: case VK_RCONTROL: case VK_CONTROL: return HOTKEYF_CONTROL;
-    case VK_LSHIFT: case VK_RSHIFT: case VK_SHIFT: return HOTKEYF_SHIFT;
-    case VK_LMENU: case VK_RMENU: case VK_MENU: return HOTKEYF_ALT;
-    case VK_LWIN: case VK_RWIN: return HOT_WIN;
-    default: return 0;
-    }
+static const struct { BYTE left,right,any; const WCHAR *name; } modifiers[]={
+    {VK_LCONTROL,VK_RCONTROL,VK_CONTROL,L"Ctrl"},{VK_LMENU,VK_RMENU,VK_MENU,L"Alt"},
+    {VK_LSHIFT,VK_RSHIFT,VK_SHIFT,L"Shift"},{VK_LWIN,VK_RWIN,ANY_WIN,L"Win"}
+};
+static BOOL is_mod(UINT vk) {
+    for (size_t i=0;i<COUNT(modifiers);i++)
+        if (vk==modifiers[i].left || vk==modifiers[i].right || vk==modifiers[i].any) return TRUE;
+    return FALSE;
 }
-
-static BYTE held(BOOL async) {
-    BYTE keys=0;
-    UINT mods[]={VK_CONTROL,VK_SHIFT,VK_MENU,VK_LWIN,VK_RWIN};
-    for (size_t i=0;i<COUNT(mods);i++)
-        if ((async?GetAsyncKeyState(mods[i]):GetKeyState(mods[i]))&0x8000) keys|=modifier(mods[i]);
-    return keys;
+static BYTE physical(const KBDLLHOOKSTRUCT *event) {
+    BOOL right=!!(event->flags&LLKHF_EXTENDED);
+    if (event->vkCode==VK_CONTROL) return right?VK_RCONTROL:VK_LCONTROL;
+    if (event->vkCode==VK_MENU) return right?VK_RMENU:VK_LMENU;
+    if (event->vkCode==VK_SHIFT) return event->scanCode==0x36?VK_RSHIFT:VK_LSHIFT;
+    return (BYTE)event->vkCode;
 }
-
-static void format_key(WORD key,WCHAR *out,size_t cap) {
-    BYTE vk=LOBYTE(key), f=HIBYTE(key);
-    WCHAR name[50]={0};
-    LONG scan=(LONG)(MapVirtualKey(vk,MAPVK_VK_TO_VSC)<<16);
-    if (f&HOTKEYF_EXT) scan|=1<<24;
-    if (vk==VK_SPACE) wcscpy(name,L"Space");
-    else if (vk>=VK_F1 && vk<=VK_F24) swprintf(name,COUNT(name),L"F%u",vk-VK_F1+1);
-    else if (vk>='A' && vk<='Z') swprintf(name,COUNT(name),L"%lc",vk);
-    else if (vk && !GetKeyNameText(scan,name,COUNT(name))) swprintf(name,COUNT(name),L"VK %u",vk);
-    swprintf(out,cap,L"%ls%ls%ls%ls%ls",f&HOTKEYF_CONTROL?L"Ctrl + ":L"",
-        f&HOTKEYF_ALT?L"Alt + ":L"",f&HOTKEYF_SHIFT?L"Shift + ":L"",f&HOT_WIN?L"Win + ":L"",name);
-    if (!vk && wcslen(out)>=3) out[wcslen(out)-3]=0;
-}
-
-// Only for a shortcut made exclusively of modifier keys. Never suppress
-// keystrokes. A normal shortcut such as Ctrl+C invalidates the tap immediately.
-static BOOL armed, other_key;
-static DWORD down_at;
-static LRESULT CALLBACK observe_modifiers(int code,WPARAM event,LPARAM data) {
-    if (code==HC_ACTION && !choosing) {
-        const KBDLLHOOKSTRUCT *k=(const KBDLLHOOKSTRUCT *)data;
-        if (!(k->flags&LLKHF_INJECTED)) {
-            BYTE bit=modifier(k->vkCode);
-            BYTE before=held(TRUE);
-            if (event==WM_KEYDOWN || event==WM_SYSKEYDOWN) {
-                if (!before) { armed=FALSE; other_key=FALSE; }
-                if (!bit || !(bit&HIBYTE(bound))) { other_key=TRUE; armed=FALSE; }
-                if (bit && !other_key && !armed && (before|bit)==HIBYTE(bound)) {
-                    armed=TRUE; down_at=k->time;
-                }
-            } else if (armed && bit && (HIBYTE(bound)&bit)) {
-                armed=FALSE;
-                if (k->time-down_at<=600) PostMessage(receiver,WM_HOTKEY,active_id,0);
-            }
+// A single modifier keeps its side. With other keys either side works unless
+// both were pressed together. A combination containing both Ctrl keys stays distinct.
+static Chord normalize(Chord chord) {
+    if (chord_size(&chord)<2) return chord;
+    for (size_t i=0;i<COUNT(modifiers);i++) {
+        BYTE l=modifiers[i].left,r=modifiers[i].right;
+        if (contains_key(&chord,l)!=contains_key(&chord,r)) {
+            mark_key(&chord,l,0); mark_key(&chord,r,0);
+            mark_key(&chord,modifiers[i].any,1);
         }
     }
+    return chord;
+}
+static Chord legacy(WORD key) {
+    Chord out={0};
+    if (LOBYTE(key)) mark_key(&out,LOBYTE(key),1);
+    BYTE flags[]={HOTKEYF_CONTROL,HOTKEYF_ALT,HOTKEYF_SHIFT,16};
+    for (size_t i=0;i<COUNT(flags);i++)
+        if (HIBYTE(key)&flags[i]) mark_key(&out,modifiers[i].any,1);
+    return out;
+}
+static BOOL allowed(const Chord *value) {
+    // Esc cancels an active dictation. Ctrl+V is used to deliver its result.
+    Chord paste=legacy(MAKEWORD('V',HOTKEYF_CONTROL));
+    return !contains_key(value,0) && !contains_key(value,VK_ESCAPE) && !same_chord(value,&paste);
+}
+static void append(WCHAR *s,size_t cap,const WCHAR *word) {
+    size_t n=wcslen(s);
+    if (n+wcslen(word)+4>=cap) return;
+    if (n) wcscat(s,L" + ");
+    wcscat(s,word);
+}
+static void label(const Chord *value,WCHAR *out,size_t cap) {
+    *out=0;
+    int count=chord_size(value);
+    if (!count) { wcscpy(out,L"Не назначено"); return; }
+    if (count>16 || (count>10 && cap<=100)) {
+        swprintf(out,cap,L"Клавиш в сочетании: %d",count); return;
+    }
+    WCHAR text[768]={0},word[64];
+    for (size_t i=0;i<COUNT(modifiers);i++) {
+        if (contains_key(value,modifiers[i].any)) append(text,COUNT(text),modifiers[i].name);
+        for (int right=0;right<2;right++)
+            if (contains_key(value,right?modifiers[i].right:modifiers[i].left)) {
+                swprintf(word,COUNT(word),L"%ls %ls",right?L"Правый":L"Левый",modifiers[i].name);
+                append(text,COUNT(text),word);
+            }
+    }
+    for (int k=1;k<255;k++) if (contains_key(value,k) && !is_mod(k)) {
+        UINT sc=MapVirtualKey(k,MAPVK_VK_TO_VSC_EX);
+        LONG scan=(LONG)(((sc&255)<<16)|((sc>>8)==0xe0?1u<<24:0));
+        if (k==VK_SPACE) wcscpy(word,L"Space");
+        else if (k>=VK_F1 && k<=VK_F24) swprintf(word,COUNT(word),L"F%d",k-VK_F1+1);
+        else if ((k>='A' && k<='Z') || (k>='0' && k<='9')) swprintf(word,COUNT(word),L"%lc",k);
+        else if (!GetKeyNameText(scan,word,COUNT(word))) swprintf(word,COUNT(word),L"VK %d",k);
+        append(text,COUNT(text),word);
+    }
+    if (wcslen(text)>=cap) swprintf(out,cap,L"Клавиш в сочетании: %d",count);
+    else wcscpy(out,text);
+}
+void hold_label(WCHAR *s,size_t cap) {
+    WCHAR value[100];
+    label(&bindings[HOLD],value,COUNT(value));
+    swprintf(s,cap,L"Push-to-Talk  ·  %ls",enabled[HOLD]?value:L"Назначить");
+}
+int shortcut_action(WPARAM id) {
+    if (!choosing) for (int i=0;i<SLOTS;i++) if (enabled[i] && id==ids[i]) return actions[i];
+    return 0;
+}
+const WCHAR *recording_key(WPARAM id) {
+    static WCHAR key[100];
+    for (int i=1;i<SLOTS;i++) if (id==ids[i]) {
+        label(&bindings[i],key,COUNT(key));
+        return key;
+    }
+    return shortcut_label;
+}
+BOOL shortcuts_ready(void) { return !choosing && (enabled[TOGGLE] || enabled[HOLD] || enabled[SECOND]); }
+BOOL primary_assigned(void) { return enabled[TOGGLE]; }
+BOOL hold_pressed(void) {
+    if (!registered[HOLD]) return match[HOLD].active;
+    for (int k=1;k<255;k++)
+        if (contains_key(&bindings[HOLD],k) && !(GetAsyncKeyState(k)&0x8000)) return FALSE;
+    return TRUE;
+}
+
+static void trigger(int slot) { PostMessage(receiver,WM_HOTKEY,ids[slot],0); }
+static void CALLBACK resolve_hold(HWND h,UINT message,UINT_PTR timer,DWORD time) {
+    (void)message; (void)time;
+    KillTimer(h,timer);
+    if (choosing || !match[HOLD].pending) return;
+    match[HOLD].pending=0;
+    match[HOLD].active=1;
+    trigger(HOLD);
+}
+#define HOLD_WINDOW 87
+static BOOL runtime_event(BYTE vk,BOOL down) {
+    // Outside the picker only configured keys and modifiers have held state.
+    if (!contains_key(&watched,vk)) {
+        if (down) for (int i=0;i<SLOTS;i++) match[i].pending=0;
+        return FALSE;
+    }
+    BOOL swallow=contains_key(&consumed,vk);
+    if (contains_key(&pressed,vk)==down) return swallow;
+    mark_key(&pressed,vk,down);
+    if (!down) mark_key(&consumed,vk,0);
+    Chord normalized=normalize(pressed);
+    for (int i=0;i<SLOTS;i++) {
+        if (!enabled[i] || registered[i]) continue;
+        const Chord *keys=&bindings[i];
+        // Side-specific single modifiers still match while other keys are held.
+        Chord state=normalized;
+        for (size_t j=0;j<COUNT(modifiers);j++) {
+            BYTE l=modifiers[j].left,r=modifiers[j].right,any=modifiers[j].any;
+            if (contains_key(keys,l) || contains_key(keys,r)) {
+                mark_key(&state,any,0);
+                mark_key(&state,l,contains_key(&pressed,l));
+                mark_key(&state,r,contains_key(&pressed,r));
+            } else if (contains_key(keys,any) && (contains_key(&pressed,l) || contains_key(&pressed,r))) {
+                mark_key(&state,l,0); mark_key(&state,r,0); mark_key(&state,any,1);
+            }
+        }
+        BOOL full=includes_chord(&state,keys),exact=same_chord(&state,keys);
+        BOOL wait=prefix[i] || (only_mods[i] && i!=HOLD);
+        int result=match_step(&match[i],full,exact,down,wait);
+        if (i==HOLD && match[i].pending && !SetTimer(receiver,HOLD_WINDOW,90,resolve_hold)) {
+            match[i].pending=0; match[i].active=1; result=MATCH_PRESS;
+        }
+        if (result==MATCH_PRESS || (result==MATCH_TAP && i!=HOLD)) trigger(i);
+        if (result==MATCH_RELEASE && i==HOLD) send_command(HOLD_STOP);
+        if (down && exact && !is_mod(vk)) {
+            mark_key(&consumed,vk,1);
+            swallow=TRUE;
+        }
+    }
+    return swallow;
+}
+
+static LRESULT CALLBACK observe(int code,WPARAM event,LPARAM data) {
+    if (code!=HC_ACTION) return CallNextHookEx(NULL,code,event,data);
+    const KBDLLHOOKSTRUCT *k=(const KBDLLHOOKSTRUCT *)data;
+    BYTE vk=physical(k);
+    BOOL down=event==WM_KEYDOWN || event==WM_SYSKEYDOWN;
+    if (choosing) {
+        if (picker && GetForegroundWindow()==picker && GetFocus()==GetDlgItem(picker,406)) {
+            if (vk==VK_ESCAPE) { if (down) PostMessage(picker,WM_CLOSE,0,0); return 1; }
+            if (!ready) {
+                int change=capture_step(&capture,vk,down);
+                if (change==CHORD_COMPLETE) {
+                    ready=TRUE;
+                    PostMessage(picker,CAPTURE_READY,0,0);
+                } else if (change==KEY_CHANGED) PostMessage(picker,CAPTURE_CHANGED,0,0);
+            }
+            return 1;
+        }
+    } else if (runtime_event(vk,down)) return 1;
     return CallNextHookEx(NULL,code,event,data);
 }
 
 void release_shortcut(void) {
-    if (modifier_hook) { UnhookWindowsHookEx(modifier_hook); modifier_hook=NULL; }
-    else if (active_id) UnregisterHotKey(receiver,(int)active_id);
-    active_id=0;
-    armed=other_key=FALSE;
+    if (monitor) { UnhookWindowsHookEx(monitor); monitor=NULL; }
+    KillTimer(receiver,HOLD_WINDOW);
+    for (int i=0;i<SLOTS;i++) if (registered[i]) UnregisterHotKey(receiver,(int)ids[i]);
+    ZeroMemory(registered,sizeof registered);
+    ZeroMemory(enabled,sizeof enabled);
+    ZeroMemory(match,sizeof match);
+    ZeroMemory(prefix,sizeof prefix);
+    ZeroMemory(only_mods,sizeof only_mods);
+    watched=pressed=consumed=(Chord){0};
 }
-
-BOOL bind_key(WORD key,BOOL persist) {
-    BYTE vk=LOBYTE(key), f=HIBYTE(key);
-    UINT mods=((f&HOTKEYF_CONTROL)?MOD_CONTROL:0) | ((f&HOTKEYF_ALT)?MOD_ALT:0) |
-              ((f&HOTKEYF_SHIFT)?MOD_SHIFT:0) | ((f&HOT_WIN)?MOD_WIN:0);
-    if ((!vk && !mods) || (vk=='V' && mods==MOD_CONTROL) || vk==VK_ESCAPE || vk==VK_F12 ||
-        vk==VK_RETURN || vk==VK_TAB || modifier(vk)) return FALSE;
-    if (key==bound && active_id) return TRUE;
-    UINT id=active_id==1?3:1;
-    HHOOK hook=NULL;
-    if (vk) {
-        if (!RegisterHotKey(receiver,(int)id,mods|MOD_NOREPEAT,vk)) return FALSE;
-    } else {
-        hook=SetWindowsHookEx(WH_KEYBOARD_LL,observe_modifiers,GetModuleHandle(NULL),0);
-        if (!hook) return FALSE;
-    }
-    DWORD stored=key;
-    if (persist && RegSetKeyValue(HKEY_CURRENT_USER,prefs,L"DictationKey",REG_DWORD,&stored,sizeof stored)!=ERROR_SUCCESS) {
-        if (hook) UnhookWindowsHookEx(hook);
-        else UnregisterHotKey(receiver,(int)id);
-        return FALSE;
-    }
+static BOOL install(const Chord *next) {
     release_shortcut();
-    bound=key;
-    active_id=id;
-    modifier_hook=hook;
-    format_key(key,shortcut_label,COUNT(shortcut_label));
-    if (persist) { update_tooltip(); home_update(); }
+    UINT mods[SLOTS]={0},regular[SLOTS]={0};
+    BOOL custom=FALSE;
+    for (int i=0;i<SLOTS;i++) {
+        int count=chord_size(&next[i]);
+        if (!count) continue;
+        if (!allowed(&next[i])) return FALSE;
+        enabled[i]=TRUE;
+        for (unsigned k=1;k<256;k++) if (contains_key(&next[i],k)) {
+            mark_key(&watched,k,1);
+            if (k==VK_CONTROL) mods[i]|=MOD_CONTROL;
+            else if (k==VK_MENU) mods[i]|=MOD_ALT;
+            else if (k==VK_SHIFT) mods[i]|=MOD_SHIFT;
+            else if (k==ANY_WIN) mods[i]|=MOD_WIN;
+            else if (is_mod(k)) custom=TRUE;
+            else {
+                if (regular[i]) custom=TRUE;
+                regular[i]=k;
+            }
+        }
+        only_mods[i]=!regular[i];
+        if (only_mods[i] || (i==HOLD && count>1)) custom=TRUE;
+        for (int j=0;j<SLOTS;j++) if (i!=j && includes_chord(&next[j],&next[i])) {
+            if (same_chord(&next[j],&next[i])) return FALSE;
+            prefix[i]=TRUE;
+            custom=TRUE;
+        }
+    }
+    if (custom) {
+        for (size_t j=0;j<COUNT(modifiers);j++) {
+            mark_key(&watched,modifiers[j].left,1);
+            mark_key(&watched,modifiers[j].right,1);
+        }
+        monitor=SetWindowsHookEx(WH_KEYBOARD_LL,observe,GetModuleHandle(NULL),0);
+        if (!monitor) return FALSE;
+    } else {
+        for (int i=0;i<SLOTS;i++) if (enabled[i]) {
+            if (!RegisterHotKey(receiver,(int)ids[i],MOD_NOREPEAT|mods[i],regular[i])) return FALSE;
+            registered[i]=TRUE;
+        }
+    }
+    memcpy(bindings,next,sizeof bindings);
+    label(&bindings[TOGGLE],shortcut_label,COUNT(shortcut_label));
+    if (!enabled[TOGGLE]) wcscpy(shortcut_label,L"Назначить");
     return TRUE;
 }
 
+static BOOL apply(const Chord *next,BOOL persist) {
+    Chord old[SLOTS];
+    memcpy(old,bindings,sizeof old);
+    if (install(next) && (!persist ||
+        RegSetKeyValue(HKEY_CURRENT_USER,prefs,store_name,REG_BINARY,next,sizeof bindings)==ERROR_SUCCESS)) {
+        if (persist) { update_tooltip(); home_update(); }
+        return TRUE;
+    }
+    if (!install(old)) release_shortcut();
+    return FALSE;
+}
 void init_shortcut(HWND h) {
     receiver=h;
-    DWORD key=DEFAULT_KEY,size=sizeof key;
-    if (RegGetValue(HKEY_CURRENT_USER,prefs,L"DictationKey",RRF_RT_REG_DWORD,NULL,&key,&size)!=ERROR_SUCCESS) key=DEFAULT_KEY;
-    bind_key((WORD)key,FALSE);
-    for (int i=0;i<4;i++) {
-        size=sizeof key;
-        if (RegGetValue(HKEY_CURRENT_USER,prefs,names[i],RRF_RT_REG_DWORD,NULL,&key,&size)==ERROR_SUCCESS)
-            bind_extra(i,(WORD)key,FALSE);
+    Chord next[SLOTS]={0};
+    DWORD size=sizeof next;
+    if (RegGetValue(HKEY_CURRENT_USER,prefs,store_name,RRF_RT_REG_BINARY,NULL,next,&size)!=ERROR_SUCCESS ||
+        size!=sizeof next) {
+        const WCHAR *old[]={L"DictationKey",L"HoldKey",L"AlternateKey",L"PasteKey",L"EditKey"};
+        for (int i=0;i<SLOTS;i++) {
+            DWORD key;
+            size=sizeof key;
+            if (RegGetValue(HKEY_CURRENT_USER,prefs,old[i],RRF_RT_REG_DWORD,NULL,&key,&size)!=ERROR_SUCCESS)
+                key=i==TOGGLE?DEFAULT_KEY:0;
+            next[i]=legacy((WORD)key);
+        }
     }
+    apply(next,FALSE);
 }
-
-// Only the selected physical hold key is relevant. Other inputs pass through.
-static LRESULT CALLBACK observe_hold(int code,WPARAM event,LPARAM data) {
-    if (code==HC_ACTION && !choosing && (event==WM_KEYDOWN || event==WM_SYSKEYDOWN)) {
-        const KBDLLHOOKSTRUCT *k=(const KBDLLHOOKSTRUCT *)data;
-        if (k->vkCode==LOBYTE(extra[0]) && !(k->flags&LLKHF_INJECTED) && !held(TRUE))
-            PostMessage(receiver,WM_HOTKEY,extra_id[0],0);
-    }
-    return CallNextHookEx(NULL,code,event,data);
+#ifdef BLOOD_NETWORK_FIXTURE
+BOOL test_primary(WORD key,BOOL persist) {
+    Chord next[SLOTS]; memcpy(next,bindings,sizeof next);
+    next[TOGGLE]=legacy(key);
+    return apply(next,persist);
 }
-static BOOL bind_extra(int slot,WORD key,BOOL persist) {
-    if (key==extra[slot]) return TRUE;
-    BYTE vk=LOBYTE(key), f=HIBYTE(key);
-    UINT mods=((f&HOTKEYF_CONTROL)?MOD_CONTROL:0) | ((f&HOTKEYF_ALT)?MOD_ALT:0) |
-              ((f&HOTKEYF_SHIFT)?MOD_SHIFT:0) | ((f&HOT_WIN)?MOD_WIN:0);
-    BOOL side=slot==0 && (vk==VK_LCONTROL || vk==VK_RCONTROL || vk==VK_LMENU || vk==VK_RMENU);
-    if (key && (!vk || (vk=='V' && mods==MOD_CONTROL) || vk==VK_ESCAPE || vk==VK_F12 ||
-        vk==VK_RETURN || vk==VK_TAB || (modifier(vk) && !side))) return FALSE;
-    UINT id=40+slot*2;
-    if (id==extra_id[slot]) id++;
-    HHOOK hook=NULL;
-    if (side) {
-        hook=SetWindowsHookEx(WH_KEYBOARD_LL,observe_hold,GetModuleHandle(NULL),0);
-        if (!hook) return FALSE;
-    } else if (key && !RegisterHotKey(receiver,(int)id,mods|MOD_NOREPEAT,vk)) return FALSE;
-    DWORD stored=key;
-    if (persist && RegSetKeyValue(HKEY_CURRENT_USER,prefs,names[slot],REG_DWORD,&stored,sizeof stored)!=ERROR_SUCCESS) {
-        if (hook) UnhookWindowsHookEx(hook);
-        else if (key) UnregisterHotKey(receiver,(int)id);
-        return FALSE;
-    }
-    if (!slot && side_hook) UnhookWindowsHookEx(side_hook);
-    else if (extra_id[slot]) UnregisterHotKey(receiver,(int)extra_id[slot]);
-    if (!slot) side_hook=hook;
-    extra[slot]=key;
-    extra_id[slot]=key?id:0;
-    return TRUE;
+#endif
+static int duplicate(void) {
+    if (chord_size(&candidate)) for (int i=0;i<SLOTS;i++)
+        if (i!=purpose && same_chord(&bindings[i],&candidate)) return i;
+    return -1;
 }
-
-static void key_name(WORD value,WCHAR *label) {
-    format_key(value,label,100);
-    if (!value) wcscpy(label,L"Не назначено");
-    if (value==VK_LCONTROL || value==VK_RCONTROL) wcscpy(label,value==VK_LCONTROL?L"Левый Ctrl":L"Правый Ctrl");
-    if (value==VK_LMENU || value==VK_RMENU) wcscpy(label,value==VK_LMENU?L"Левый Alt":L"Правый Alt");
+static void reset_capture(HWND dlg) {
+    ZeroMemory(&capture,sizeof capture);
+    ready=FALSE;
+    candidate=(Chord){0};
+    ShowWindow(GetDlgItem(dlg,IDOK),SW_HIDE);
+    EnableWindow(GetDlgItem(dlg,413),chord_size(&bindings[purpose])!=0);
+    WCHAR value[250],current[308];
+    label(&bindings[purpose],value,COUNT(value));
+    swprintf(current,COUNT(current),L"Сейчас   ·   %ls",value);
+    SetDlgItemText(dlg,414,current);
+    SetDlgItemText(dlg,406,L"Нажмите нужные клавиши");
+    SetDlgItemText(dlg,408,purpose==HOLD?
+        L"Отпустите все клавиши, чтобы сохранить. Для диктовки держите их, пока говорите.":
+        L"Можно зажать одну или несколько клавиш. Отпустите все, чтобы сохранить.");
 }
-
-const WCHAR *recording_key(WPARAM id) {
-    for (int i=0;i<4;i++) if (id && extra_id[i]==id) {
-        static WCHAR label[100];
-        key_name(extra[i],label);
-        return label;
-    }
-    return shortcut_label;
-}
-
-static void show_candidate(HWND dlg,WORD value) {
-    candidate=value;
-    WCHAR label[100];
-    key_name(value,label);
-    SetDlgItemText(dlg,406,label);
-    EnableWindow(GetDlgItem(dlg,413),purpose!=0);
-    if (purpose) {
-        SetDlgItemText(dlg,408,purpose==1?L"Держите клавишу, пока говорите. Отпустите для расшифровки. Один Ctrl или Alt может мешать сочетаниям.":
-            purpose==2?L"Второе сочетание запускает и завершает диктовку.":purpose==3?L"Вставить последний результат в активное поле.":L"По этой клавише выделенный текст и голосовая команда отправляются в LLM.");
+static void save(HWND dlg,BOOL move) {
+    int other=duplicate();
+    if (other>=0 && !move) {
+        WCHAR msg[200];
+        swprintf(msg,COUNT(msg),L"Уже назначено для «%ls». Перенесите сюда или нажмите другое сочетание.",names[other]);
+        SetDlgItemText(dlg,408,msg);
+        ShowWindow(GetDlgItem(dlg,IDOK),SW_SHOWNA);
         return;
     }
-    SetDlgItemText(dlg,408,!LOBYTE(value)?L"Быстро нажмите и отпустите. Сочетания с другими клавишами не запустят запись.":
-        !(HIBYTE(value)&~HOTKEYF_EXT) && LOBYTE(value)<VK_F1 ?
-        L"Эта клавиша будет занята во всех приложениях. Для набора текста выберите F8.":
-        L"Первое нажатие начинает запись, второе завершает.");
-}
-
-BOOL capture_registered(WPARAM id) {
-    if (!picker || GetFocus()!=GetDlgItem(picker,406)) return FALSE;
-    if (id==active_id) show_candidate(picker,bound);
-    else for (int i=0;i<4;i++) if (id==extra_id[i]) show_candidate(picker,extra[i]);
-    return TRUE;
-}
-
-static LRESULT CALLBACK capture(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
-    (void)id; (void)data;
-    if (msg==WM_GETDLGCODE && wp!=VK_TAB && wp!=VK_ESCAPE && wp!=VK_RETURN) return DLGC_WANTALLKEYS;
-    if ((msg==WM_KEYDOWN || msg==WM_SYSKEYDOWN) && wp!=VK_ESCAPE && wp!=VK_TAB && wp!=VK_RETURN) {
-        if (!(lp & (1L<<30))) {
-            BYTE m=modifier((UINT)wp);
-            BYTE f=held(FALSE)|m;
-            if (!m && (lp & (1L<<24))) f|=HOTKEYF_EXT;
-            if (purpose==1 && (wp==VK_CONTROL || wp==VK_MENU)) {
-                BOOL right=!!(lp & (1L<<24));
-                show_candidate(GetParent(h),wp==VK_CONTROL?(right?VK_RCONTROL:VK_LCONTROL):(right?VK_RMENU:VK_LMENU));
-            } else show_candidate(GetParent(h),MAKEWORD(m?0:wp,f));
-        }
-        return 0;
+    Chord next[SLOTS]; memcpy(next,bindings,sizeof next);
+    if (other>=0) next[other]=(Chord){0};
+    next[purpose]=candidate;
+    if (!allowed(&candidate)) {
+        SetDlgItemText(dlg,408,L"Ctrl + V используется для вставки текста. Нажмите другие клавиши.");
+    } else if (apply(next,TRUE)) {
+        EndDialog(dlg,IDOK);
+    } else {
+        SetDlgItemText(dlg,408,L"Не удалось сохранить сочетание. Проверьте, не занято ли оно другой программой.");
     }
-    if (msg==WM_CHAR || msg==WM_SYSCHAR) return 0;
-    return DefSubclassProc(h,msg,wp,lp);
 }
-
 static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     if (msg==WM_INITDIALOG) {
         picker=dlg;
         style_dialog(dlg);
-        SetWindowSubclass(GetDlgItem(dlg,406),capture,1,0);
-        purpose=initial_purpose;
-        const WCHAR *actions[]={L"Начать и закончить",L"Push-to-Talk   ·   удержание",L"Второе сочетание",L"Повторить вставку",L"Изменить выделение голосом"};
-        for (size_t i=0;i<COUNT(actions);i++) SendDlgItemMessage(dlg,412,CB_ADDSTRING,0,(LPARAM)actions[i]);
+        for (int i=0;i<SLOTS;i++) SendDlgItemMessage(dlg,412,CB_ADDSTRING,0,(LPARAM)names[i]);
         SendDlgItemMessage(dlg,412,CB_SETCURSEL,purpose,0);
-        show_candidate(dlg,selected_key());
-        if (purpose) { SetFocus(GetDlgItem(dlg,406)); return FALSE; }
-        return TRUE;
+        reset_capture(dlg);
+        SetFocus(GetDlgItem(dlg,406));
+        return FALSE;
     }
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)lp,wp==IDOK); return TRUE; }
     if (theme_dialog(msg,wp)) return theme_dialog(msg,wp);
+    if (msg==WM_ACTIVATE && LOWORD(wp)==WA_INACTIVE && chord_size(&capture.peak)) reset_capture(dlg);
+    if (msg==CAPTURE_CHANGED || msg==CAPTURE_READY) {
+        if (!chord_size(&capture.peak)) return TRUE;
+        WCHAR value[768];
+        candidate=normalize(capture.peak);
+        label(&candidate,value,COUNT(value));
+        SetDlgItemText(dlg,406,value);
+        ShowWindow(GetDlgItem(dlg,IDOK),SW_HIDE);
+        if (msg==CAPTURE_READY && ready) {
+            ZeroMemory(&capture,sizeof capture);
+            ready=FALSE;
+            save(dlg,FALSE);
+        } else if (!ready) {
+            WCHAR amount[120];
+            swprintf(amount,COUNT(amount),L"Зажато клавиш: %d. Отпустите все, чтобы сохранить.",chord_size(&capture.down));
+            SetDlgItemText(dlg,408,amount);
+        }
+        return TRUE;
+    }
     if (msg==WM_COMMAND && LOWORD(wp)==412 && HIWORD(wp)==CBN_SELCHANGE) {
-        purpose=(int)SendDlgItemMessage(dlg,412,CB_GETCURSEL,0,0);
-        if (purpose<0 || purpose>4) purpose=0;
-        show_candidate(dlg,selected_key());
+        int selected=(int)SendDlgItemMessage(dlg,412,CB_GETCURSEL,0,0);
+        if (selected>=0 && selected<SLOTS) purpose=selected;
+        reset_capture(dlg);
         SetFocus(GetDlgItem(dlg,406));
         return TRUE;
     }
     if (msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED) {
-        if (LOWORD(wp)==413 && purpose) { show_candidate(dlg,0); return TRUE; }
         int id=LOWORD(wp);
-        if (id==407 || id==409 || id==411) {
-            show_candidate(dlg,id==407?DEFAULT_KEY:id==409?VK_F8:MAKEWORD(VK_SPACE,HOTKEYF_CONTROL));
-            SetFocus(GetDlgItem(dlg,406));
-            return TRUE;
-        }
-        if (id==IDOK) {
-            if (!(purpose?bind_extra(purpose-1,candidate,TRUE):bind_key(candidate,TRUE))) {
-                SetDlgItemText(dlg,408,L"Сочетание занято или зарезервировано. Попробуйте F8 или Ctrl + Space.");
-                SetFocus(GetDlgItem(dlg,406));
-                return TRUE;
-            }
-            EndDialog(dlg,IDOK);
-            return TRUE;
-        }
+        if (id==413) { candidate=(Chord){0}; save(dlg,FALSE); return TRUE; }
+        if (id==IDOK && IsWindowVisible(GetDlgItem(dlg,IDOK))) { save(dlg,TRUE); return TRUE; }
         if (id==IDCANCEL) { EndDialog(dlg,IDCANCEL); return TRUE; }
     }
     if (msg==WM_CLOSE) { EndDialog(dlg,IDCANCEL); return TRUE; }
     return FALSE;
 }
-
-void hold_label(WCHAR *s,size_t cap) {
-    WCHAR value[100];
-    key_name(extra[0],value);
-    swprintf(s,cap,L"Push-to-Talk  ·  %ls",extra[0]?value:L"Назначить");
-}
 static void open_picker(HWND parent,int initial) {
-    initial_purpose=initial;
+    if (choosing) return;
     choosing=TRUE;
-    DialogBox(GetModuleHandle(NULL),MAKEINTRESOURCE(104),parent,shortcut_proc);
+    purpose=initial;
+    HHOOK recorder=SetWindowsHookEx(WH_KEYBOARD_LL,observe,GetModuleHandle(NULL),0);
+    if (recorder) {
+        DialogBox(GetModuleHandle(NULL),MAKEINTRESOURCE(104),parent,shortcut_proc);
+        UnhookWindowsHookEx(recorder);
+    } else MessageBox(parent,L"Windows не разрешила выбор клавиш.",TITLE,MB_ICONWARNING);
     picker=NULL;
+    ZeroMemory(&capture,sizeof capture);
+    ZeroMemory(match,sizeof match);
+    pressed=consumed=candidate=(Chord){0};
     choosing=FALSE;
-    armed=other_key=FALSE;
     if (settings_dialog) {
-        WCHAR label[160]; hold_label(label,COUNT(label));
+        WCHAR value[160]; hold_label(value,COUNT(value));
         SetDlgItemText(settings_dialog,405,shortcut_label);
-        SetDlgItemText(settings_dialog,425,label);
+        SetDlgItemText(settings_dialog,425,value);
     }
     home_update();
 }
-void choose_key(HWND parent) { open_picker(parent,0); }
-void choose_hold(HWND parent) { open_picker(parent,1); }
+void choose_key(HWND parent) { open_picker(parent,TOGGLE); }
+void choose_hold(HWND parent) { open_picker(parent,HOLD); }

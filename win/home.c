@@ -117,7 +117,7 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
     BOOL pressed=item->itemState&ODS_SELECTED, disabled=item->itemState&ODS_DISABLED;
     UINT id=item->CtlID;
     BOOL hot=hovered==item->hwndItem && !disabled;
-    WCHAR text[110];
+    WCHAR text[768];
     GetWindowText(item->hwndItem,text,COUNT(text));
     RECT r=item->rcItem;
     HDC dc=CreateCompatibleDC(item->hDC);
@@ -148,7 +148,10 @@ void style_button(DRAWITEMSTRUCT *item, BOOL primary) {
         else label(dc,glyph,symbol,x,r.top,20,r.bottom-r.top,c,CENTER);
         r.left+=pic?32:26;
     }
-    draw_label(dc,id==CLEAR?small:bold,text,r,c,CENTER);
+    if (id==406 && wcslen(text)>54) {
+        RECT body=r; InflateRect(&body,-12,-8);
+        draw_label(dc,bold,text,body,c,DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
+    } else draw_label(dc,id==CLEAR?small:bold,text,r,c,CENTER);
     if ((item->itemState&ODS_FOCUS) && !(item->itemState&ODS_NOFOCUSRECT)) {
         r.left=5; r.top=5; r.right-=4; r.bottom-=4; DrawFocusRect(dc,&r);
     }
@@ -301,7 +304,9 @@ static void banner(HDC dc,int w) {
         tip=L"Добавьте сервер и выберите модель Whisper";
     } else {
         title=L"Готов к диктовке";
-        swprintf(hint,COUNT(hint),L"%ls в любом поле ввода. Ещё раз для остановки.",shortcut_label);
+        if (primary_assigned()) swprintf(hint,COUNT(hint),L"%ls в любом поле ввода. Ещё раз для остановки.",shortcut_label);
+        else if (shortcuts_ready()) tip=L"Используйте назначенные клавиши или кнопку «Диктовать».";
+        else tip=L"Нажмите «Назначить» или «Push-to-Talk» для выбора клавиш.";
     }
     COLORREF accent=failed?RGB(255,176,112):RGB(255,91,126);
     int bars[]={4,9,16,10,23,14,7,12,4};
@@ -334,7 +339,8 @@ static void paint(HWND h,HDC dc) {
         if (searching) wcscpy(tip,L"Попробуйте другой запрос");
         else if (off) wcscpy(tip,L"Сохранение можно включить в настройках");
         else if (!*config.url) wcscpy(tip,L"Подключите сервер распознавания в настройках");
-        else swprintf(tip,COUNT(tip),L"Нажмите %ls в любом текстовом поле или откройте файл",shortcut_label);
+        else if (primary_assigned()) swprintf(tip,COUNT(tip),L"Нажмите %ls в любом текстовом поле или откройте файл",shortcut_label);
+        else wcscpy(tip,L"Начните диктовку или откройте файл");
         label(dc,normal,tip,10,y+24,w-20,30,SUB,CENTER);
     }
     box(dc,30,r.bottom-48,w-60,1,RULE,0);
