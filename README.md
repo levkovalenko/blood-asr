@@ -22,6 +22,8 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 ## Local ASR in 0.7.0
 
+<img src="assets/local.png" width="790" alt="Choosing TinyASR and Russian in the Windows settings">
+
 Open **Настройки → Серверы и модели → ASR · На устройстве**. Choose **TinyASR · Telegram**, select Russian, English or Ukrainian, then click **Скачать модель** and **Сохранить**. Only this download button requests the [TinyASR package and Silero VAD](https://huggingface.co/TelegramMessenger/TinyASR) (35.3 MB combined). SHA-256 checks precede model loading. Switch back to **ASR · Сервер** to reuse your saved server configuration.
 
 Local preview, final speech and file batches use a single cached engine. Keep LLM correction off for local text processing. Enabling correction sends text to the configured endpoint. Model errors never trigger automatic audio uploads. [Engine catalog and tests](docs/local-asr.md).
