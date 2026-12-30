@@ -666,6 +666,7 @@ int ow_next(int next_phase) {
         phase = next_phase;
     }
     static BOOL holding;
+    static DWORD last_toggle;
     if (phase!=1) holding=FALSE;
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
@@ -682,6 +683,13 @@ int ow_next(int next_phase) {
             if (key_action==1 || key_action==HOLD_START || key_action==EDIT_SELECTION ||
                 (msg.message == ACTION && msg.wParam == 1)) {
                 if (key_action==HOLD_START && phase==1) continue;
+                // Windows may deliver repeated WM_HOTKEY events for an injected
+                // key despite MOD_NOREPEAT. The chord matcher already tracks edges.
+                if (key_action==1 && msg.lParam) {
+                    DWORD prior=last_toggle;
+                    last_toggle=msg.time;
+                    if (prior && (DWORD)(msg.time-prior)<220) continue;
+                }
                 holding=key_action==HOLD_START;
                 if (!phase) trace_stage("start",msg.message==WM_HOTKEY?1:2);
                 if (!phase && (settings_dialog || !*config.url)) {

@@ -246,6 +246,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         for k in (17,18,32):
             key(k,0,0,0)
         wait("shortcut from inside BloodASR",lambda:visible(panel),3)
+        # Opening the input is a visible phase of its own.
+        wait("microphone ready before key repeat",lambda:txt(ctrl(home,610))=="Завершить",3)
         getdc=api("GetDC",w.HDC,w.HWND)
         releasedc=api("ReleaseDC",c.c_int,w.HWND,w.HDC)
         pixel=c.WinDLL("gdi32").GetPixel
@@ -259,7 +261,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 start=time.monotonic()
                 if repeat: key(32,0,0,0)
                 assert visible(panel),"panel disappeared"
-                assert txt(ctrl(home,610))=="Завершить","recording interrupted"
+                assert txt(ctrl(home,610))=="Завершить",("recording interrupted",samples,ascii(txt(ctrl(home,610))))
                 dc=getdc(panel)
                 try:
                     background=pixel(dc,16,75)
@@ -286,7 +288,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         wait("mouse stops hotkey recording",lambda:txt(ctrl(home,610))=="Диктовать",30)
         wait("finished status hides",lambda:not visible(panel),6)
         click(610)
-        wait("mouse starts recording",lambda:visible(panel),3)
+        wait("mouse starts recording",lambda:visible(panel) and txt(ctrl(home,610))=="Завершить",3)
         stable_record(.5)
         key(27,0,0,0); key(27,0,2,0)
         wait("cancel with Escape",lambda:txt(ctrl(home,610))=="Диктовать")
@@ -314,7 +316,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         for keys,label in [((119,),"F8"),((17,32),"Ctrl + Space")]:
             set_key(keys,label)
             chord(*keys)
-            wait("start with "+label,lambda:visible(panel),3)
+            wait("start with "+label,lambda:visible(panel) and txt(ctrl(home,610))=="Завершить",3)
             stable_record(.5)
             chord(27)
             wait("cancel "+label,lambda:not visible(panel),6)
