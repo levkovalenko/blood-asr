@@ -14,7 +14,7 @@ int main(void) {
     capture_step(&c,'A',1); capture_step(&c,'B',1); capture_step(&c,'A',0); capture_step(&c,'C',1);
     assert(chord_size(&c.peak)==2 && !contains_key(&c.peak,'A'));
     assert(contains_key(&c.peak,'B') && contains_key(&c.peak,'C'));
-    Chord ten={0};
+    KeyChord ten={0};
     for (int i='A';i<='J';i++) mark_key(&ten,i,1);
     for (int offset=0;offset<10;offset++) {
         c=(ChordCapture){0};

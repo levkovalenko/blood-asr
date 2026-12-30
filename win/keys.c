@@ -1,4 +1,5 @@
 #include "platform.h"
+#include <commctrl.h>
 #include "chord.h"
 #include <stdio.h>
 
@@ -14,13 +15,13 @@ static const WCHAR *names[SLOTS]={L"Начать и закончить",L"Push-t
 static const WCHAR prefs[]=L"Software\\BloodASR",store_name[]=L"ShortcutsV2";
 static HWND receiver,picker;
 static HHOOK monitor;
-static Chord bindings[SLOTS],watched,pressed,consumed;
+static KeyChord bindings[SLOTS],watched,pressed,consumed;
 static ChordMatch match[SLOTS];
 static BOOL registered[SLOTS],enabled[SLOTS],only_mods[SLOTS],prefix[SLOTS];
 static BOOL choosing,ready;
 static int purpose;
 static ChordCapture capture;
-static Chord candidate;
+static KeyChord candidate;
 WCHAR shortcut_label[100]=L"Выбрать клавиши";
 
 static const struct { BYTE left,right,any; const WCHAR *name; } modifiers[]={
@@ -41,7 +42,7 @@ static BYTE physical(const KBDLLHOOKSTRUCT *event) {
 }
 // A single modifier keeps its side. With other keys either side works unless
 // both were pressed together. A combination containing both Ctrl keys stays distinct.
-static Chord normalize(Chord chord) {
+static KeyChord normalize(KeyChord chord) {
     if (chord_size(&chord)<2) return chord;
     for (size_t i=0;i<COUNT(modifiers);i++) {
         BYTE l=modifiers[i].left,r=modifiers[i].right;
@@ -52,17 +53,17 @@ static Chord normalize(Chord chord) {
     }
     return chord;
 }
-static Chord legacy(WORD key) {
-    Chord out={0};
+static KeyChord legacy(WORD key) {
+    KeyChord out={0};
     if (LOBYTE(key)) mark_key(&out,LOBYTE(key),1);
     BYTE flags[]={HOTKEYF_CONTROL,HOTKEYF_ALT,HOTKEYF_SHIFT,16};
     for (size_t i=0;i<COUNT(flags);i++)
         if (HIBYTE(key)&flags[i]) mark_key(&out,modifiers[i].any,1);
     return out;
 }
-static BOOL allowed(const Chord *value) {
+static BOOL allowed(const KeyChord *value) {
     // Esc cancels an active dictation. Ctrl+V is used to deliver its result.
-    Chord paste=legacy(MAKEWORD('V',HOTKEYF_CONTROL));
+    KeyChord paste=legacy(MAKEWORD('V',HOTKEYF_CONTROL));
     return !contains_key(value,0) && !contains_key(value,VK_ESCAPE) && !same_chord(value,&paste);
 }
 static void append(WCHAR *s,size_t cap,const WCHAR *word) {
@@ -71,7 +72,7 @@ static void append(WCHAR *s,size_t cap,const WCHAR *word) {
     if (n) wcscat(s,L" + ");
     wcscat(s,word);
 }
-static void label(const Chord *value,WCHAR *out,size_t cap) {
+static void label(const KeyChord *value,WCHAR *out,size_t cap) {
     *out=0;
     int count=chord_size(value);
     if (!count) { wcscpy(out,L"Не назначено"); return; }
@@ -149,12 +150,12 @@ static BOOL runtime_event(BYTE vk,BOOL down) {
     }
     mark_key(&pressed,vk,down);
     if (!down) mark_key(&consumed,vk,0);
-    Chord normalized=normalize(pressed);
+    KeyChord normalized=normalize(pressed);
     for (int i=0;i<SLOTS;i++) {
         if (!enabled[i] || registered[i]) continue;
-        const Chord *keys=&bindings[i];
+        const KeyChord *keys=&bindings[i];
         // Side-specific single modifiers still match while other keys are held.
-        Chord state=normalized;
+        KeyChord state=normalized;
         for (size_t j=0;j<COUNT(modifiers);j++) {
             BYTE l=modifiers[j].left,r=modifiers[j].right,any=modifiers[j].any;
             if (contains_key(keys,l) || contains_key(keys,r)) {
@@ -215,9 +216,9 @@ void release_shortcut(void) {
     ZeroMemory(match,sizeof match);
     ZeroMemory(prefix,sizeof prefix);
     ZeroMemory(only_mods,sizeof only_mods);
-    watched=pressed=consumed=(Chord){0};
+    watched=pressed=consumed=(KeyChord){0};
 }
-static BOOL subset(Chord shorter,const Chord *longer) {
+static BOOL subset(KeyChord shorter,const KeyChord *longer) {
     for (size_t j=0;j<COUNT(modifiers);j++) {
         BYTE l=modifiers[j].left,r=modifiers[j].right,any=modifiers[j].any;
         if (contains_key(longer,any) && contains_key(&shorter,l)!=contains_key(&shorter,r)) {
@@ -226,7 +227,7 @@ static BOOL subset(Chord shorter,const Chord *longer) {
     }
     return includes_chord(longer,&shorter);
 }
-static BOOL install(const Chord *next) {
+static BOOL install(const KeyChord *next) {
     release_shortcut();
     UINT mods[SLOTS]={0},regular[SLOTS]={0};
     BOOL custom=FALSE;
@@ -274,8 +275,8 @@ static BOOL install(const Chord *next) {
     return TRUE;
 }
 
-static BOOL apply(const Chord *next,BOOL persist) {
-    Chord old[SLOTS];
+static BOOL apply(const KeyChord *next,BOOL persist) {
+    KeyChord old[SLOTS];
     memcpy(old,bindings,sizeof old);
     if (install(next) && (!persist ||
         RegSetKeyValue(HKEY_CURRENT_USER,prefs,store_name,REG_BINARY,next,sizeof bindings)==ERROR_SUCCESS)) {
@@ -287,7 +288,7 @@ static BOOL apply(const Chord *next,BOOL persist) {
 }
 void init_shortcut(HWND h) {
     receiver=h;
-    Chord next[SLOTS]={0};
+    KeyChord next[SLOTS]={0};
     DWORD size=sizeof next;
     if (RegGetValue(HKEY_CURRENT_USER,prefs,store_name,RRF_RT_REG_BINARY,NULL,next,&size)!=ERROR_SUCCESS ||
         size!=sizeof next) {
@@ -304,7 +305,7 @@ void init_shortcut(HWND h) {
 }
 #ifdef BLOOD_NETWORK_FIXTURE
 BOOL test_primary(WORD key,BOOL persist) {
-    Chord next[SLOTS]; memcpy(next,bindings,sizeof next);
+    KeyChord next[SLOTS]; memcpy(next,bindings,sizeof next);
     next[TOGGLE]=legacy(key);
     return apply(next,persist);
 }
@@ -317,7 +318,7 @@ static int duplicate(void) {
 static void reset_capture(HWND dlg) {
     ZeroMemory(&capture,sizeof capture);
     ready=FALSE;
-    candidate=(Chord){0};
+    candidate=(KeyChord){0};
     ShowWindow(GetDlgItem(dlg,IDOK),SW_HIDE);
     EnableWindow(GetDlgItem(dlg,413),chord_size(&bindings[purpose])!=0);
     WCHAR value[250],current[308];
@@ -338,8 +339,8 @@ static void save(HWND dlg,BOOL move) {
         ShowWindow(GetDlgItem(dlg,IDOK),SW_SHOWNA);
         return;
     }
-    Chord next[SLOTS]; memcpy(next,bindings,sizeof next);
-    if (other>=0) next[other]=(Chord){0};
+    KeyChord next[SLOTS]; memcpy(next,bindings,sizeof next);
+    if (other>=0) next[other]=(KeyChord){0};
     next[purpose]=candidate;
     if (!allowed(&candidate)) {
         SetDlgItemText(dlg,408,L"Ctrl + V используется для вставки текста. Нажмите другие клавиши.");
@@ -389,7 +390,7 @@ static INT_PTR CALLBACK shortcut_proc(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     }
     if (msg==WM_COMMAND && HIWORD(wp)==BN_CLICKED) {
         int id=LOWORD(wp);
-        if (id==413) { candidate=(Chord){0}; save(dlg,FALSE); return TRUE; }
+        if (id==413) { candidate=(KeyChord){0}; save(dlg,FALSE); return TRUE; }
         if (id==IDOK && IsWindowVisible(GetDlgItem(dlg,IDOK))) { save(dlg,TRUE); return TRUE; }
         if (id==IDCANCEL) { EndDialog(dlg,IDCANCEL); return TRUE; }
     }
@@ -408,7 +409,7 @@ static void open_picker(HWND parent,int initial) {
     picker=NULL;
     ZeroMemory(&capture,sizeof capture);
     ZeroMemory(match,sizeof match);
-    pressed=consumed=candidate=(Chord){0};
+    pressed=consumed=candidate=(KeyChord){0};
     choosing=FALSE;
     if (settings_dialog) {
         WCHAR value[160]; hold_label(value,COUNT(value));

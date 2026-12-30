@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
     CHECK(SetTimer(NULL,0,250,try_shortcut));
     choose_key(settings_dialog);
     CHECK(!wcscmp(shortcut_label,L"F8"));
-    Chord saved[5]={0};
+    KeyChord saved[5]={0};
     DWORD bytes=sizeof saved;
     CHECK(RegGetValue(HKEY_CURRENT_USER,L"Software\\BloodASR",L"ShortcutsV2",RRF_RT_REG_BINARY,NULL,saved,&bytes)==ERROR_SUCCESS);
     CHECK(bytes==sizeof saved && chord_size(&saved[0])==1 && contains_key(&saved[0],VK_F8));
