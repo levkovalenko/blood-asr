@@ -77,6 +77,7 @@ BOOL same_target(void);
 #define HISTORY_LIMIT 200
 #define TEXT_LIMIT (4u * 1024u * 1024u)
 #define ACTION (WM_APP + 21)
+#define OWN_PASTE_INPUT ((ULONG_PTR)0x42415352)
 #define OPEN_HOME 13
 typedef struct {
     DWORD audio, first, asr, llm, delivery, changed;

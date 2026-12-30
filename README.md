@@ -2,9 +2,9 @@
 
 # BloodASR
 
-**Windows x64 · Russian interface · Preview 0.6.0**
+**Windows x64 · Russian interface · Preview 0.6.1**
 
-**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.0/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.0) · Unsigned preview
+**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.1/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.1) · Unsigned preview
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
@@ -20,9 +20,10 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 <img src="assets/dark.png" width="850" alt="Local history in the dark theme with sample dictations">
 
-## New in 0.6.0
+## New in 0.6.1
 
-- Select **Push-to-Talk** at the top of the main window or open **Настройки → Диктовка → Push-to-Talk**. Press an available key such as F9 and choose **Применить**. Hold to dictate and release to finish. The start/stop shortcut stays independent.
+- Click **Push-to-Talk** in the main window or **Настройки → Диктовка**. Press your keys together and release them all to save. Hold the saved combination to dictate, then release any member to finish. You can use one key, modifiers alone or several ordinary keys. The live counter shows what Windows received. Hardware rollover and system shortcuts can limit simultaneous input.
+- The same picker handles all five actions. Esc cancels, **Снять назначение** unbinds, **Перенести** moves an existing binding between actions. The app reads 0.6.0 settings on upgrade. Ctrl + V stays available for paste. For multi-letter shortcuts, initial letters may reach the focused editor before the combination completes.
 - The panel opens at the bottom right of the active display. It shows a microphone, input level, timer, recent words and processing stages. Drag it to move it or choose **Вернуть панель вправо** in settings to reset the position. The tray icon changes during transcription.
 - Brief local sounds signal capture start, stop and errors. Turn off **Звуки начала и конца записи** to keep visual feedback only. Disabling **Показывать панель справа** also suppresses previews and sounds.
 - Updated font rendering, display scaling and menus. Settings now separate dictation from server configuration.
@@ -40,10 +41,10 @@ Version 0.2.2 introduced the name **BloodASR** and the executable `BloodASR.exe`
 
 ## Getting started
 
-1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.0/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.6.0 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
+1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.1/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.6.1 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
 2. Select **Серверы и модели**. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
-4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. Click the shortcut in the header to record a new binding such as F8 or Ctrl + Space. You can also tap a modifier combination. Use **Проверить микрофон** in settings to check the selected input locally. During recording, the mouth in the tray changes to a red microphone. Use **Esc** when available or cancel from the tray. The shortcut picker also supports hold-to-talk, a secondary toggle, repeat paste and voice editing of a selection in compatible native controls. Voice editing sends selected text to the configured LLM on explicit invocation.
+4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. Click the shortcut in the header, hold your new combination together and release all keys to save. Use **Проверить микрофон** in settings to check the selected input locally. During recording, the mouth in the tray changes to a red microphone. Use **Esc** when available or cancel from the tray. The shortcut picker also supports hold-to-talk, a secondary toggle, repeat paste and voice editing of a selection in compatible native controls. Voice editing sends selected text to the configured LLM on explicit invocation.
 5. For longer audio, choose **Открыть файл** and select a new output path. Use **Словарь** to select TXT, Markdown, SRT, WebVTT or server-provided speaker labels. Subtitle times follow audio chunks. Up to three ASR requests may run in parallel. Reopen the unchanged source to resume an interrupted task in a new output file. The app cuts near pauses in batches of up to a minute and displays progress. If correction is enabled, it also saves the raw transcript to `.asr.txt`. A failed correction keeps the original text. Canceling preserves the completed part.
 
 The recording overlay shows input level, time, draft text and the ASR and LLM stages. The final dictation is copied to the clipboard. Automatic paste targets the control focused when you stop, provided it still has focus. History keeps the last 200 results locally by default. Search, open, copy or delete them from the dashboard. Disable new history entries in settings. Word and duration totals include files. Speaking speed is computed from microphone dictations only.
@@ -60,7 +61,7 @@ Select **Словарь** to add phrase replacements, enable app-specific style 
 
 ## Code signing policy
 
-The 0.6.0 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
+The 0.6.1 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
 
 The repository owner reviews outside contributions and release drafts. Signing is disabled by default. If enabled for a future release, only a version tag can trigger an approval request. A failed request or an unexpected signer blocks the signed package. See the [privacy policy](PRIVACY.md).
 
@@ -71,7 +72,7 @@ Verify the installer from the download folder in PowerShell.
 Get-AuthenticodeSignature .\BloodASR-Setup.exe | Format-List Status, SignerCertificate
 ```
 
-Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.0). For this preview, the expected status is `NotSigned`.
+Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.1). For this preview, the expected status is `NotSigned`.
 
 ## Build and test
 

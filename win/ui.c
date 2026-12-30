@@ -885,6 +885,7 @@ int ow_deliver(const char *text,size_t len,int copy) {
                     for (UINT i=0;i<k;i++) {
                         keys[i].type=INPUT_KEYBOARD;
                         keys[i].ki.wVk=order[i];
+                        keys[i].ki.dwExtraInfo=OWN_PASTE_INPUT;
                         keys[2*k-1-i]=keys[i];
                         keys[2*k-1-i].ki.dwFlags=KEYEVENTF_KEYUP;
                     }

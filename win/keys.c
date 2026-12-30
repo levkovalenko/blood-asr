@@ -142,7 +142,11 @@ static BOOL runtime_event(BYTE vk,BOOL down) {
         return FALSE;
     }
     BOOL swallow=contains_key(&consumed,vk);
-    if (contains_key(&pressed,vk)==down) return swallow;
+    if (contains_key(&pressed,vk)==down) {
+        if (down && !is_mod(vk)) for (int i=0;i<SLOTS;i++)
+            if (match[i].active && contains_key(&bindings[i],vk)) return TRUE;
+        return swallow;
+    }
     mark_key(&pressed,vk,down);
     if (!down) mark_key(&consumed,vk,0);
     Chord normalized=normalize(pressed);
@@ -167,7 +171,10 @@ static BOOL runtime_event(BYTE vk,BOOL down) {
         if (i==HOLD && match[i].pending && !SetTimer(receiver,HOLD_WINDOW,90,resolve_hold)) {
             match[i].pending=0; match[i].active=1; result=MATCH_PRESS;
         }
-        if (result==MATCH_PRESS || (result==MATCH_TAP && i!=HOLD)) trigger(i);
+        if (result==MATCH_PRESS || (result==MATCH_TAP && i!=HOLD)) {
+            // A longer chord cannot toggle a recording already started by its hold prefix.
+            if (i==HOLD || !match[HOLD].active) trigger(i);
+        }
         if (result==MATCH_RELEASE && i==HOLD) send_command(HOLD_STOP);
         if (down && exact && !is_mod(vk)) {
             mark_key(&consumed,vk,1);
@@ -180,6 +187,7 @@ static BOOL runtime_event(BYTE vk,BOOL down) {
 static LRESULT CALLBACK observe(int code,WPARAM event,LPARAM data) {
     if (code!=HC_ACTION) return CallNextHookEx(NULL,code,event,data);
     const KBDLLHOOKSTRUCT *k=(const KBDLLHOOKSTRUCT *)data;
+    if (k->dwExtraInfo==OWN_PASTE_INPUT) return CallNextHookEx(NULL,code,event,data);
     BYTE vk=physical(k);
     BOOL down=event==WM_KEYDOWN || event==WM_SYSKEYDOWN;
     if (choosing) {
@@ -209,6 +217,15 @@ void release_shortcut(void) {
     ZeroMemory(only_mods,sizeof only_mods);
     watched=pressed=consumed=(Chord){0};
 }
+static BOOL subset(Chord shorter,const Chord *longer) {
+    for (size_t j=0;j<COUNT(modifiers);j++) {
+        BYTE l=modifiers[j].left,r=modifiers[j].right,any=modifiers[j].any;
+        if (contains_key(longer,any) && contains_key(&shorter,l)!=contains_key(&shorter,r)) {
+            mark_key(&shorter,l,0); mark_key(&shorter,r,0); mark_key(&shorter,any,1);
+        }
+    }
+    return includes_chord(longer,&shorter);
+}
 static BOOL install(const Chord *next) {
     release_shortcut();
     UINT mods[SLOTS]={0},regular[SLOTS]={0};
@@ -232,7 +249,7 @@ static BOOL install(const Chord *next) {
         }
         only_mods[i]=!regular[i];
         if (only_mods[i] || (i==HOLD && count>1)) custom=TRUE;
-        for (int j=0;j<SLOTS;j++) if (i!=j && includes_chord(&next[j],&next[i])) {
+        for (int j=0;j<SLOTS;j++) if (i!=j && subset(next[i],&next[j])) {
             if (same_chord(&next[j],&next[i])) return FALSE;
             prefix[i]=TRUE;
             custom=TRUE;
