@@ -1,0 +1,56 @@
+name: "Проверка диктовки / Windows dictation test"
+description: "Что получилось или на каком шаге возникла проблема? / Report a result or a blocker."
+title: "[Windows] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Тест в Блокноте](https://github.com/levkovalenko/blood-asr/blob/master/README.ru.md#первая-диктовка) · [Try in Notepad](https://github.com/levkovalenko/blood-asr#try-in-notepad)
+
+        **Публичный отчёт.** Используйте тестовые фразы. Не добавляйте записи, личные тексты, логи, ключи или адреса серверов.
+
+        **Public report.** Use the sample phrases. Omit recordings, private text, logs, keys and server addresses.
+  - type: input
+    id: environment
+    attributes:
+      label: Windows, BloodASR, приложение / target app
+      placeholder: "Windows 11, BloodASR 0.7.2, Notepad"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Режим / mode
+      options:
+        - "TinyASR · Русский"
+        - "TinyASR · English"
+        - "TinyASR · Русский + English"
+        - "TinyASR · Авто RU / EN"
+        - "Свой сервер / own server"
+        - "До настройки / before setup"
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Результат / outcome
+      options:
+        - "Всё получилось / worked"
+        - "Установка или запуск / install or launch"
+        - "Загрузка модели / model download"
+        - "Клавиши или панель / shortcut or panel"
+        - "Микрофон или звук / microphone or audio"
+        - "Ошибка в тексте / recognition error"
+        - "Вставка в приложение / paste"
+        - "Задержка / delay"
+        - "Другое / other"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Что произошло? / What happened?
+      description: |
+        Укажите нажатую клавишу и что произошло после отпускания. Для примера с Docker Compose достаточно указать, как записалось название.
+        Include your key and what happened after release. For the mixed phrase, just report the spelling of Docker Compose.
+      placeholder: "F9 · Панель появилась, текст остался в буфере, в Блокноте пусто."

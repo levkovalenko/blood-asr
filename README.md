@@ -2,21 +2,33 @@
 
 # BloodASR
 
+Hold a key to dictate and release it to paste at the cursor. BloodASR supports Russian and English on a Windows CPU with Telegram’s TinyASR, or you can connect your own speech server.
+
 **Windows x64 · Russian interface · Preview 0.7.2**
 
 **[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.2/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.2) · Unsigned preview
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
-[Руководство на русском](README.ru.md) · [Privacy policy](PRIVACY.md) · [Code signing policy](#code-signing-policy) · [MIT](LICENSE)
+[Начать на русском](README.ru.md) · [Try in Notepad](#try-in-notepad) · [Privacy policy](PRIVACY.md) · [Code signing policy](#code-signing-policy) · [MIT](LICENSE)
 
-Dictate into a text field or transcribe a long recording locally or with your own OpenAI-compatible servers. The app runs in the Windows tray. It uses a Blood core, Win32 controls and Windows Media Foundation. Remote mode needs no weights. The optional local engine runs in the app on the CPU.
+You can also transcribe long recordings. The app runs in the Windows tray and uses a Blood core, Win32 controls and Windows Media Foundation. Remote mode uses an OpenAI-compatible API.
 
 This is an independent implementation of the [remote dictation workflow](https://github.com/levkovalenko/openwhispr/tree/e46c1a18acb55ee930f775cf5b418fd9453c01bb). It is not an official release of OpenWhispr.
 
-<img src="assets/history.png" width="850" alt="Main window with sample transcripts">
+## Try in Notepad
+
+1. Open **Настройки → Серверы и модели** (Settings → Servers and models). Select **ASR · На устройстве**, **TinyASR · Telegram** and **English**. Click **Скачать модель** to get the 35.3 MB package. Leave LLM correction off to keep audio and text on your PC.
+2. Under **Диктовка** (Dictation), assign a **Push-to-Talk** key. Enable **Показывать панель справа** (show panel) and **Копировать и вставлять в поле ввода** (copy and paste). Click **Сохранить** (Save).
+3. Focus an empty Notepad document. Hold your key and say “I will check the server settings tomorrow.” Look for the recording panel. Release the key and check that the text appears once at the cursor.
+
+Speak Russian too? Try **Русский + English · бета** with “Запусти Docker Compose на сервере” and check how the app spells Docker Compose. This experimental mode needs an additional 3.9 MB detector.
+
+[Report a result or problem](https://github.com/levkovalenko/blood-asr/issues/new?template=windows-test.yml). Reports are public. Use the sample phrases and omit audio, personal text, credentials and server addresses.
 
 <img src="assets/recording.png" width="512" alt="Live dictation overlay">
+
+<img src="assets/history.png" width="850" alt="Main window with sample transcripts">
 
 <img src="assets/dark.png" width="850" alt="Local history in the dark theme with sample dictations">
 
