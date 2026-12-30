@@ -2,7 +2,7 @@ name: Windows x64
 
 on:
   push:
-    branches: [master, feature/language-modes]
+    branches: [master]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
