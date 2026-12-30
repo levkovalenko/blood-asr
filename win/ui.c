@@ -695,10 +695,10 @@ int ow_next(int next_phase) {
                 }
                 holding=key_action==HOLD_START;
                 if (!phase) trace_stage("start",msg.message==WM_HOTKEY?1:2);
-                if (!phase && (settings_dialog || !*config.url)) {
+                if (!phase && (settings_dialog || !*config.url || local_missing())) {
                     trace_stage("settings.required",settings_dialog?1:2);
                     ow_settings();
-                    if (settings_dialog) SetDlgItemText(settings_dialog,410,L"Сохраните настройки или закройте окно перед диктовкой.");
+                    if (settings_dialog && !local_missing()) SetDlgItemText(settings_dialog,410,L"Сохраните настройки или закройте окно перед диктовкой.");
                     continue;
                 }
                 if (phase!=1 && queue_full()) {
@@ -807,7 +807,7 @@ int ow_next(int next_phase) {
                 }
                 if (msg.wParam == 9) {
                     if (phase) continue;
-                    if (settings_dialog || !*config.url) { ow_settings(); continue; }
+                    if (settings_dialog || !*config.url || local_missing()) { ow_settings(); continue; }
                     if (final_busy()) {
                         MessageBox(NULL, L"Ещё завершается прошлый запрос. Повторите позже.", TITLE, MB_ICONINFORMATION);
                         continue;

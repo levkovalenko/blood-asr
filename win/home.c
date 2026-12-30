@@ -310,7 +310,7 @@ static void banner(HDC dc,int w) {
         title=L"Подключите распознавание";
         tip=L"Выберите сервер или модель на устройстве";
     } else {
-        title=local_selected(&config)?L"Локальная диктовка":L"Готов к диктовке";
+        title=local_selected(&config)?(editor.enabled?L"Локально + LLM":L"Локальная диктовка"):L"Готов к диктовке";
         if (primary_assigned()) swprintf(hint,COUNT(hint),L"%ls в любом поле ввода. Ещё раз для остановки.",shortcut_label);
         else if (shortcuts_ready()) tip=L"Используйте назначенные клавиши или кнопку «Диктовать».";
         else tip=L"Нажмите «Назначить» или «Push-to-Talk» для выбора клавиш.";

@@ -271,6 +271,7 @@ static void stop_lookup(HWND dlg) {
     loading = 0;
     EnableWindow(GetDlgItem(dlg, 209), TRUE);
     EnableWindow(GetDlgItem(dlg, 309), TRUE);
+    if (IsWindow(dlg) && choosing_local(dlg)) package_status(dlg);
 }
 
 static void check_server(HWND dlg,int base) {
@@ -438,11 +439,12 @@ static void package_status(HWND dlg) {
     ULONGLONG bytes=0;
     for (size_t i=0;i<m->file_count;i++) bytes+=m->files[i].size;
     WCHAR caption[120];
-    swprintf(caption,COUNT(caption),L"Скачать модель · %llu МБ",(bytes+999999)/1000000);
+    ULONGLONG tenths=(bytes+50000)/100000;
+    swprintf(caption,COUNT(caption),L"Скачать модель · %llu,%llu МБ",tenths/10,tenths%10);
     SetDlgItemText(dlg,656,busy?L"Отменить загрузку":installed?L"Удалить с устройства":caption);
     if (!busy) SetDlgItemText(dlg,655,installed?L"Установлена · обработка на CPU":L"Модель ещё не установлена");
     SetDlgItemText(dlg,657,with_llm?L"Звук остаётся на устройстве. Текст будет отправлен на сервер LLM.":
-        L"Звук и текст остаются на устройстве. Ключ и сервер для ASR не нужны.");
+        L"Звук и текст обрабатываются здесь. Для ASR не нужны ключ и сервер.");
     EnableWindow(GetDlgItem(dlg,210),installed && !busy);
     EnableWindow(GetDlgItem(dlg,656),!busy || managing==PACKAGE_INSTALL);
     ShowWindow(GetDlgItem(dlg,658),busy?SW_SHOWNA:SW_HIDE);
@@ -538,7 +540,10 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         fill_profile(dlg);
         CheckDlgButton(dlg, 401, startup_enabled());
         page(dlg,FALSE);
-        if (!*config.url) SetDlgItemText(dlg,410,L"Выберите способ распознавания на вкладке «Серверы и модели».");
+        if (local_missing()) {
+            page(dlg,TRUE);
+            SetDlgItemText(dlg,410,L"Локальный пакет не найден. Скачайте его или выберите другой движок.");
+        } else if (!*config.url) SetDlgItemText(dlg,410,L"Выберите способ распознавания на вкладке «Серверы и модели».");
         return TRUE;
     }
     if (theme_dialog(msg,w)) return theme_dialog(msg,w);

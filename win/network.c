@@ -219,7 +219,7 @@ int network_action(HWND owner,int action) {
         return 0;
     }
     if (task.media) {
-        if (!*config.url) { MessageBox(owner,L"Файл сохранён. Укажите сервер ASR в настройках.",TITLE,MB_OK); return 0; }
+        if (!*config.url) { MessageBox(owner,L"Файл сохранён. Выберите модель ASR в настройках.",TITLE,MB_OK); return 0; }
         return MessageBox(owner,L"Файл сохранён. Отправить его на ваш сервер распознавания?",TITLE,
             MB_YESNO|MB_DEFBUTTON2)==IDYES && set_file_input(task.dest)?9:0;
     }

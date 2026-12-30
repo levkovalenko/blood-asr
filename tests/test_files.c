@@ -1,6 +1,7 @@
 // Only the operating system file pickers are replaced. Win32 decoding,
 // parallel requests, ordering, checkpoint recovery and export remain real.
 #include "../win/platform.h"
+#include "../win/local.h"
 #include <commdlg.h>
 static BOOL test_input(OPENFILENAMEW *picker) {
     static unsigned request;
@@ -15,6 +16,10 @@ static BOOL test_input(OPENFILENAMEW *picker) {
     return n && n<picker->nMaxFile;
 }
 static BOOL test_output(OPENFILENAMEW *picker) {
+    if (local_selected(&config)) {
+        DWORD n=GetFullPathNameW(L"offline.srt",picker->nMaxFile,picker->lpstrFile,NULL);
+        return n && n<picker->nMaxFile;
+    }
     static int sequence;
     const WCHAR *names[]={L"test.srt",L"partial.srt",L"resume.srt"};
     if (sequence>=(int)COUNT(names)) return FALSE;

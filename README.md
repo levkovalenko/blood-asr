@@ -2,15 +2,15 @@
 
 # BloodASR
 
-**Windows x64 · Russian interface · Preview 0.6.1**
+**Windows x64 · Russian interface · Preview 0.7.0**
 
-**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.1/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.1) · Unsigned preview
+**[Download BloodASR-Setup.exe for Windows x64](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.0/BloodASR-Setup.exe)** · [Release notes and SHA-256](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.0) · Unsigned preview
 
 [![Windows x64](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/levkovalenko/blood-asr/actions/workflows/windows.yml)
 
 [Руководство на русском](README.ru.md) · [Privacy policy](PRIVACY.md) · [Code signing policy](#code-signing-policy) · [MIT](LICENSE)
 
-Dictate into a text field or transcribe a long recording with your own OpenAI-compatible servers. The app runs in the Windows tray. It uses a Blood core, Win32 controls and Windows Media Foundation. No model weights, Python interpreter or browser runtime are needed on the client.
+Dictate into a text field or transcribe a long recording locally or with your own OpenAI-compatible servers. The app runs in the Windows tray. It uses a Blood core, Win32 controls and Windows Media Foundation. Remote mode needs no weights. The optional local engine runs in the app on the CPU.
 
 This is an independent implementation of the [remote dictation workflow](https://github.com/levkovalenko/openwhispr/tree/e46c1a18acb55ee930f775cf5b418fd9453c01bb). It is not an official release of OpenWhispr.
 
@@ -20,7 +20,13 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 <img src="assets/dark.png" width="850" alt="Local history in the dark theme with sample dictations">
 
-## New in 0.6.1
+## Local ASR in 0.7.0
+
+Open **Настройки → Серверы и модели → ASR · На устройстве**. Choose **TinyASR · Telegram**, select Russian, English or Ukrainian, then click **Скачать модель** and **Сохранить**. Only this download button requests the [TinyASR package and Silero VAD](https://huggingface.co/TelegramMessenger/TinyASR) (35.3 MB combined). SHA-256 checks precede model loading. Switch back to **ASR · Сервер** to reuse your saved server configuration.
+
+Local preview, final speech and file batches use a single cached engine. Keep LLM correction off for local text processing. Enabling correction sends text to the configured endpoint. Model errors never trigger automatic audio uploads. [Engine catalog and tests](docs/local-asr.md).
+
+## Push-to-Talk
 
 - Click **Push-to-Talk** in the main window or **Настройки → Диктовка**. Press your keys together and release them all to save. Hold the saved combination to dictate, then release any member to finish. You can use one key, modifiers alone or several ordinary keys. The live counter shows what Windows received. Hardware rollover and system shortcuts can limit simultaneous input.
 - The same picker handles all five actions. Esc cancels, **Снять назначение** unbinds, **Перенести** moves an existing binding between actions. The app reads 0.6.0 settings on upgrade. Ctrl + V stays available for paste. For multi-letter shortcuts, initial letters may reach the focused editor before the combination completes.
@@ -39,9 +45,9 @@ This is an independent implementation of the [remote dictation workflow](https:/
 
 Version 0.2.2 introduced the name **BloodASR** and the executable `BloodASR.exe`. The previous 0.2.1 release contains `OpenWhisprLite.exe`. Quit the old tray app before starting BloodASR. The stored endpoints and keys are shared across versions. If login startup is enabled, open settings in BloodASR and save once to point Windows to the new EXE.
 
-## Getting started
+## Getting started with a server
 
-1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.6.1/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.6.1 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
+1. On Windows 10 or 11 x64, run [BloodASR-Setup.exe](https://github.com/levkovalenko/blood-asr/releases/download/v0.7.0/BloodASR-Setup.exe). The installer creates a Start menu shortcut for the current user. Manual launch opens your local history. Select **Настройки** at the top right to configure the client. Preview 0.7.0 is **unsigned**. Respect Windows security warnings and your organization’s application policy.
 2. Select **Серверы и модели**. In the left panel, enter your speech API base URL, such as `https://asr.example.org/v1`. Enter a bearer key if needed, then select **Загрузить** to list models or type a model ID. Use the actual ID served by your endpoint. Set the language or leave it empty for detection.
 3. For optional correction, configure the language model on the right and enable **Исправлять текст с помощью LLM**. The speech server receives audio. The correction server receives text. Review names and numbers before using the result.
 4. Save settings, focus a text field and press **Ctrl + Alt + Space** to start and stop. Click the shortcut in the header, hold your new combination together and release all keys to save. Use **Проверить микрофон** in settings to check the selected input locally. During recording, the mouth in the tray changes to a red microphone. Use **Esc** when available or cancel from the tray. The shortcut picker also supports hold-to-talk, a secondary toggle, repeat paste and voice editing of a selection in compatible native controls. Voice editing sends selected text to the configured LLM on explicit invocation.
@@ -51,7 +57,7 @@ The recording overlay shows input level, time, draft text and the ASR and LLM st
 
 Optional preview sends short audio batches during dictation, then another request produces the final transcript. Longer recordings are processed in roughly one-minute parts. Dictate again while earlier requests finish. After an ASR failure use **Повторить** to resend audio held in memory before exiting. Quiet mode suppresses live text and preview requests. An error can still appear. Login startup is opt-in. The tray menu shows current and peak process working set.
 
-Select **Словарь** to add phrase replacements, enable app-specific style guidance, edit LLM instructions or choose the dark theme. Open a history entry to compare ASR output with the final text. **Аналитика** shows local timing, memory and CPU measurements. Three server profiles are available in settings. The ASR and LLM test buttons send one second of silence and a short text probe respectively.
+Select **Словарь** to add phrase replacements, enable app-specific style guidance, edit LLM instructions or choose the dark theme. Open a history entry to compare ASR output with the final text. **Аналитика** shows local timing, memory and CPU measurements. Three profiles are available in settings. The remote ASR and LLM test buttons send one second of silence and a short text probe respectively.
 
 | Service | API | When used |
 |---|---|---|
@@ -61,7 +67,7 @@ Select **Словарь** to add phrase replacements, enable app-specific style 
 
 ## Code signing policy
 
-The 0.6.1 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
+The 0.7.0 preview has no Authenticode signature or verified publisher. The project has not received approval from SignPath Foundation. A checksum can detect a damaged download. Anyone able to replace both the file and its checksum could still substitute a different build.
 
 The repository owner reviews outside contributions and release drafts. Signing is disabled by default. If enabled for a future release, only a version tag can trigger an approval request. A failed request or an unexpected signer blocks the signed package. See the [privacy policy](PRIVACY.md).
 
@@ -72,11 +78,11 @@ Verify the installer from the download folder in PowerShell.
 Get-AuthenticodeSignature .\BloodASR-Setup.exe | Format-List Status, SignerCertificate
 ```
 
-Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.6.1). For this preview, the expected status is `NotSigned`.
+Compare the hash with the [release notes](https://github.com/levkovalenko/blood-asr/releases/tag/v0.7.0). For this preview, the expected status is `NotSigned`.
 
 ## Build and test
 
-On x86-64 Ubuntu 24.04 or WSL2 with a recent CPU, run the following in the repository root. The script downloads the pinned Blood, LLVM-MinGW and WebRTC VAD archives, verifies their SHA-256 hashes, builds the EXE, runs tests and packages an unsigned ZIP under `dist/`.
+On x86-64 Ubuntu 24.04 or WSL2 with a recent CPU, install rustup, then run the following in the repository root. CI pins Rust 1.94.0 and fetches checked TinyASR sources only. The script downloads the pinned Blood, LLVM-MinGW and WebRTC VAD archives, verifies their SHA-256 hashes, builds the EXE, runs tests and packages an unsigned ZIP under `dist/`.
 
 ```bash
 sudo apt-get update
@@ -84,7 +90,7 @@ sudo apt-get install -y --no-install-recommends clang-19 libcurl4-openssl-dev bu
 bash scripts/ci.sh
 ```
 
-With a preinstalled toolchain, see [manual build steps](README.ru.md#сборка-и-проверки). The Linux integration test uses synthetic audio and a loopback server. It exercises batching, retries, cancellation and LLM fallback. Windows CI verifies the setup wizard, installation, Start menu shortcut, history on launch and relaunch, and removal. A test executable replaces the WinMM device with timed PCM. The Windows test exercises keyboard input, microphone level checks, tray operation, WinHTTP, Whisper tiny.en and pasting into another application. Physical microphones and private vLLM servers are outside this test. [Comparison and test scope in Russian](docs/dictation.md).
+With a preinstalled toolchain, see [manual build steps](README.ru.md#сборка-и-проверки). The Linux integration test uses synthetic audio and a loopback server. It exercises batching, retries, cancellation and LLM fallback. Windows CI verifies the setup wizard, installation, Start menu shortcut, history on launch and relaunch, and removal. A test executable replaces the WinMM device with timed PCM. The Windows test exercises keyboard input, microphone level checks, tray operation, WinHTTP, a local test engine and pasting into another application. The default workflow uses no weights. A Whisper tiny.en run is opt-in via manual dispatch. Physical microphones, TinyASR recognition accuracy and private vLLM servers are outside this test. [Comparison and test scope in Russian](docs/dictation.md).
 
 ## License
 

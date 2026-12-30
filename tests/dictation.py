@@ -727,12 +727,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                 assert not send(ctrl(dlg,306),240,0,0)
                 data=Path(os.environ["LOCALAPPDATA"])/"BloodASR"/"Models"/"fixture"/"test.bin"
                 data.parent.mkdir(parents=True,exist_ok=True)
-                data.write_bytes(b"oops")
+                data.write_bytes(bytes(3244))
                 choose(dlg,652,1)
                 choose(dlg,654,2)
                 post(ctrl(dlg,210),245,0,0)
                 wait("bad local checksum rejected",lambda:"сумма" in txt(ctrl(dlg,410)))
-                data.write_bytes(b"test")
+                data.unlink()
+                choose(dlg,652,1)
+                choose(dlg,654,2)
+                post(ctrl(dlg,656),245,0,0)
+                wait("package worker installs a 3244-byte test WAV, no weights",
+                     lambda:"Готово" in txt(ctrl(dlg,410)),45)
+                assert data.read_bytes()[:4]==b"RIFF"
                 post(ctrl(dlg,210),245,0,0)
                 wait("local fixture opens",lambda:"открыл" in txt(ctrl(dlg,410)))
                 post(ctrl(dlg,1),245,0,0)
@@ -747,6 +753,12 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
                     key(120,0,2,0)
                 wait("offline final without HTTP",lambda:"asr.local=200" in diag.read_text("ascii"))
                 wait("local delivery complete",lambda:txt(ctrl(home,610))=="Диктовать")
+                post(ctrl(home,611),245,0,0)
+                progress=wait("offline WAV",lambda:dialog("BloodASR    /    Расшифровка файла"))
+                wait("offline subtitles",lambda:txt(ctrl(progress,2))=="Закрыть",20)
+                offline=Path("offline.srt").read_text(encoding="utf-8")
+                assert "Проверка локального режима." in offline and "00:00:30,000" in offline,offline
+                close_progress(progress)
                 assert len(calls)==server_calls
                 dlg=services()
                 assert visible(ctrl(dlg,652)) and send(ctrl(dlg,654),0x147,0,0)==2

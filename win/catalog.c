@@ -17,7 +17,9 @@ static const ModelLanguage tg_languages[]={{L"ru",L"Русский"},{L"en",L"En
 // Adding another engine does not require changing the dialog or the HTTP transport.
 #ifdef BLOOD_LOCAL_FIXTURE
 extern const LocalEngine test_engine;
-static const ModelFile fixture[]={{L"test.bin",L"",4,"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}};
+static const ModelFile fixture[]={{L"test.bin",
+    L"https://raw.githubusercontent.com/levkovalenko/blood-asr/53598382a475fd52d984eb1717021f5fe765e169/tests/silence.wav",
+    3244,"2976da01e205a110c9fa41d47659e238a5c6d3c3f3137582f2949853faa201dd"}};
 #endif
 const LocalModel local_models[]={
     {L"tinyasr-en-ru-uk",L"TinyASR · Telegram",&tiny,tg_languages,COUNT(tg_languages),tg_files,COUNT(tg_files)},

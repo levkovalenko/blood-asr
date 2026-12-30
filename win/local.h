@@ -25,6 +25,7 @@ extern const size_t local_count;
 const LocalModel *find_local(const WCHAR *id);
 int local_language(const LocalModel *model,const WCHAR *lang);
 BOOL local_selected(const Settings *settings);
+BOOL local_missing(void);
 BOOL local_installed(const LocalModel *model);
 void local_release(BOOL force);
 int local_run(const LocalModel *model,const WCHAR *language,const char *rules,const BYTE *pcm,

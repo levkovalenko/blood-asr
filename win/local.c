@@ -40,6 +40,10 @@ BOOL local_installed(const LocalModel *m) {
     return TRUE;
 }
 
+BOOL local_missing(void) {
+    return local_selected(&config) && !local_installed(find_local(config.model));
+}
+
 static BOOL verified(const ModelFile *file,BYTE *data) {
     BYTE digest[32];
     BCRYPT_ALG_HANDLE alg=NULL;
