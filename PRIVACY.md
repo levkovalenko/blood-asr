@@ -6,9 +6,9 @@ The Windows app has no remote analytics, advertising, project account or default
 
 ## On-device speech recognition
 
-The installer contains the inference runtime. **Скачать модель** retrieves the selected language pack and voice detector over HTTPS from Hugging Face and its file delivery hosts. These hosts receive normal download metadata including IP address and file names. No audio, API keys, dictionary or transcript are included. Verified compressed files are stored under %LOCALAPPDATA%\BloodASR\Models. Use **Удалить с устройства** to remove a package for all profiles of the current Windows user. The uninstaller preserves this folder. The selected engine, language and local options are stored by profile under HKCU\Software\BloodASR.
+The installer contains the inference runtime. The download button retrieves missing files for the selected mode (the language pack, voice detector and, for automatic or mixed mode, TinyLID) over HTTPS from Hugging Face and its file delivery hosts. These hosts receive normal download metadata including IP address and file names. No audio, API keys, dictionary or transcript are included. Verified compressed files are stored under %LOCALAPPDATA%\BloodASR\Models. Use **Удалить с устройства** to remove a package for all profiles of the current Windows user. The uninstaller preserves this folder. The selected engine, language and local options are stored by profile under HKCU\Software\BloodASR.
 
-In local mode the app processes audio and dictionary hints on the CPU. **Проверить** verifies the installed package locally. A model failure never falls back to a speech server. Enabling remote LLM correction still sends text to your configured editor. Clipboard, local history, crash recovery, update checks and explicitly requested link downloads have their own settings and behavior.
+In local mode the app processes audio, language identification and dictionary hints on the CPU. **Проверить** verifies the installed package locally. A model failure never falls back to a speech server. Enabling remote LLM correction still sends text to your configured editor. Clipboard, local history, crash recovery, update checks and explicitly requested link downloads have their own settings and behavior.
 
 ## Requests you initiate
 

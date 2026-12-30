@@ -10,10 +10,12 @@ static struct {
     HANDLE thread;
     volatile LONG canceled,percent;
     const LocalModel *model;
+    size_t count;
     int operation;
 } task;
 static SRWLOCK lock=SRWLOCK_INIT;
 static const LocalModel *cached;
+static size_t cached_count;
 static void *instance;
 static ULONGLONG touched;
 
@@ -29,19 +31,40 @@ static BOOL path_for(const LocalModel *m,size_t i,WCHAR *path,BOOL create) {
     return TRUE;
 }
 
+static size_t required(const LocalModel *m,const WCHAR *lang) {
+    int index=local_language(m,lang);
+    if (index<0 || m->detector_files>=m->file_count) return 0;
+    return m->file_count-(m->languages[index].detect?0:m->detector_files);
+}
+
+static BOOL present(const LocalModel *m,size_t i) {
+    WCHAR path[MAX_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    return path_for(m,i,path,FALSE) && GetFileAttributesEx(path,GetFileExInfoStandard,&a) &&
+        !a.nFileSizeHigh && a.nFileSizeLow==m->files[i].size && !(a.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static ULONGLONG missing_bytes(const LocalModel *m,size_t count) {
+    ULONGLONG bytes=0;
+    for (size_t i=0;i<count;i++) if (!present(m,i)) bytes+=m->files[i].size;
+    return bytes;
+}
+
+ULONGLONG local_download_size(const LocalModel *m,const WCHAR *lang) {
+    return missing_bytes(m,required(m,lang));
+}
+
 BOOL local_installed(const LocalModel *m) {
-    if (!m) return FALSE;
-    for (size_t i=0;i<m->file_count;i++) {
-        WCHAR path[MAX_PATH];
-        WIN32_FILE_ATTRIBUTE_DATA a;
-        if (!path_for(m,i,path,FALSE) || !GetFileAttributesEx(path,GetFileExInfoStandard,&a) ||
-            a.nFileSizeHigh || a.nFileSizeLow!=m->files[i].size || (a.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)) return FALSE;
-    }
-    return TRUE;
+    return m && m->detector_files<m->file_count && !missing_bytes(m,m->file_count-m->detector_files);
+}
+
+BOOL local_ready(const LocalModel *m,const WCHAR *lang) {
+    size_t count=required(m,lang);
+    return count && !missing_bytes(m,count);
 }
 
 BOOL local_missing(void) {
-    return local_selected(&config) && !local_installed(find_local(config.model));
+    return local_selected(&config) && !local_ready(find_local(config.model),config.language);
 }
 
 static BOOL verified(const ModelFile *file,BYTE *data) {
@@ -123,23 +146,26 @@ void local_release(BOOL force) {
     ReleaseSRWLockExclusive(&lock);
 }
 
-static int prepare(const LocalModel *m,int operation,AbortCheck cancel,void *context) {
+static int prepare(const LocalModel *m,size_t count,int operation,AbortCheck cancel,void *context) {
     unload();
     BOOL installing=operation==PACKAGE_INSTALL;
-    if (!installing && !local_installed(m)) return MODEL_MISSING;
-    ModelBytes *assets=calloc(m->file_count,sizeof *assets);
+    ULONGLONG total=missing_bytes(m,count),prior=0;
+    if (!count || (!installing && total)) return MODEL_MISSING;
+    ModelBytes *assets=calloc(count,sizeof *assets);
     if (!assets) return MODEL_IO;
-    ULONGLONG prior=0,total=0;
-    for (size_t i=0;i<m->file_count;i++) total+=m->files[i].size;
+    BOOL *downloaded=calloc(count,sizeof *downloaded);
+    if (!downloaded) { free(assets); return MODEL_IO; }
     int result=MODEL_OK;
-    for (size_t i=0;i<m->file_count;i++) {
+    for (size_t i=0;i<count;i++) {
         if (cancel(context)) { result=MODEL_CANCEL; break; }
         const ModelFile *f=&m->files[i];
         BYTE *data=malloc(f->size);
         assets[i]=(ModelBytes){data,f->size};
         WCHAR path[MAX_PATH];
         if (!data || !path_for(m,i,path,installing)) { result=MODEL_IO; break; }
-        if (installing) {
+        if (!present(m,i)) {
+            if (!installing || !total) { result=MODEL_MISSING; break; }
+            downloaded[i]=TRUE;
             result=download(f,data,prior,total);
             if (result!=MODEL_OK) break;
             prior+=f->size;
@@ -154,20 +180,22 @@ static int prepare(const LocalModel *m,int operation,AbortCheck cancel,void *con
     }
     if (cancel(context)) result=MODEL_CANCEL;
     if (result==MODEL_OK) {
-        instance=m->engine->open(assets,m->file_count);
+        instance=m->engine->open(assets,count);
         if (!instance) result=MODEL_FORMAT;
-        else { cached=m; touched=GetTickCount64(); }
+        else { cached=m; cached_count=count; touched=GetTickCount64(); }
     }
     // Only verified files accepted by the engine can replace a working package.
     if (installing && result==MODEL_OK) {
-        for (size_t i=0;i<m->file_count;i++) {
+        for (size_t i=0;i<count;i++) {
+            if (!downloaded[i]) continue;
             WCHAR path[MAX_PATH];
             if (cancel(context)) { result=MODEL_CANCEL; break; }
             if (!path_for(m,i,path,TRUE) || !store_file(path,&assets[i])) { result=MODEL_IO; break; }
         }
         if (result!=MODEL_OK) unload();
     }
-    for (size_t i=0;i<m->file_count;i++) free((void *)assets[i].bytes);
+    for (size_t i=0;i<count;i++) free((void *)assets[i].bytes);
+    free(downloaded);
     free(assets);
     return result;
 }
@@ -176,11 +204,12 @@ int local_run(const LocalModel *m,const WCHAR *language,const char *rules,const 
               size_t size,BOOL preview,AbortCheck cancel,void *context,BYTE *out,DWORD *used,DWORD capacity) {
     *used=0;
     char lang[32];
-    if (local_language(m,language)<0 || !size || size%2 ||
+    size_t count=required(m,language);
+    if (!count || !size || size%2 ||
         !WideCharToMultiByte(CP_UTF8,0,language,-1,lang,sizeof lang,NULL,NULL)) return -2;
     AcquireSRWLockExclusive(&lock);
     int result=-2;
-    if (!cancel(context) && (cached==m || prepare(m,PACKAGE_CHECK,cancel,context)==MODEL_OK)) {
+    if (!cancel(context) && ((cached==m && cached_count==count) || prepare(m,count,PACKAGE_CHECK,cancel,context)==MODEL_OK)) {
         size_t n=m->engine->run(instance,lang,rules,pcm,size,preview,cancel,context,out,capacity);
         touched=GetTickCount64();
         result=-3;
@@ -203,7 +232,7 @@ static unsigned __stdcall manage(void *unused) {
             if (!DeleteFile(path) && GetLastError()!=ERROR_FILE_NOT_FOUND && GetLastError()!=ERROR_PATH_NOT_FOUND)
                 result=MODEL_IO;
         }
-    } else result=prepare(m,task.operation,stopped,NULL);
+    } else result=prepare(m,task.count,task.operation,stopped,NULL);
     ReleaseSRWLockExclusive(&lock);
     return (unsigned)result;
 }
@@ -218,9 +247,11 @@ int package_poll(int *percent) {
     task.thread=NULL;
     return (int)code;
 }
-BOOL package_start(const LocalModel *m,int operation) {
+BOOL package_start(const LocalModel *m,const WCHAR *language,int operation) {
     int percent=0;
     if (!m || package_poll(&percent)==MODEL_BUSY) return FALSE;
+    task.count=required(m,language);
+    if (!task.count) return FALSE;
     task.model=m; task.operation=operation;
     task.percent=task.canceled=0;
     task.thread=(HANDLE)_beginthreadex(NULL,0,manage,NULL,0,NULL);

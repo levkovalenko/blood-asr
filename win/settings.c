@@ -26,6 +26,11 @@ static const LocalModel *selected_model(HWND dlg) {
     size_t i=(size_t)SendDlgItemMessage(dlg,652,CB_GETCURSEL,0,0);
     return i<local_count?&local_models[i]:NULL;
 }
+static const WCHAR *selected_language(HWND dlg) {
+    const LocalModel *m=selected_model(dlg);
+    size_t i=(size_t)SendDlgItemMessage(dlg,654,CB_GETCURSEL,0,0);
+    return m && i<m->language_count ? m->languages[i].code : L"";
+}
 static void local_config(Settings *dest,const LocalModel *m,const WCHAR *language) {
     SecureZeroMemory(dest,sizeof *dest);
     if (!m || local_language(m,language)<0) return;
@@ -127,7 +132,7 @@ static BOOL load_profile(void) {
         config.enabled=local.preview;
         config.options=local.options;
         editor.enabled=local.edit && *editor.url;
-        return !!*config.url && local_installed(m);
+        return !!*config.url && local_ready(m,config.language);
     }
     return !!*config.url;
 }
@@ -161,9 +166,9 @@ static BOOL read_fields(HWND dlg, int base, Settings *s, BOOL lookup) {
         GetDlgItemText(dlg, 203, s->language, COUNT(s->language));
         if (!lookup && choosing_local(dlg)) {
             const LocalModel *m=selected_model(dlg);
-            size_t i=(size_t)SendDlgItemMessage(dlg,654,CB_GETCURSEL,0,0);
-            if (!m || i>=m->language_count || !local_installed(m)) return FALSE;
-            local_config(s,m,m->languages[i].code);
+            const WCHAR *lang=selected_language(dlg);
+            if (!local_ready(m,lang)) return FALSE;
+            local_config(s,m,lang);
             s->enabled=IsDlgButtonChecked(dlg,206);
         }
         if (IsDlgButtonChecked(dlg, 207)) s->options |= INSERT_TEXT;
@@ -190,9 +195,9 @@ static BOOL save(HWND dlg) {
     if (managing>=0) return FALSE;
     Settings a={0}, b={0};
     BOOL offline=choosing_local(dlg);
-    if (offline && !local_installed(selected_model(dlg))) {
+    if (offline && !local_ready(selected_model(dlg),selected_language(dlg))) {
         page(dlg,TRUE);
-        SetDlgItemText(dlg,410,L"Сначала скачайте выбранную модель.");
+        SetDlgItemText(dlg,410,L"Сначала скачайте файлы выбранного режима.");
         return FALSE;
     }
     if (!read_fields(dlg,200,&a,FALSE) || !read_fields(dlg,300,&b,FALSE)) {
@@ -434,16 +439,23 @@ static void languages(HWND dlg,const WCHAR *prefer) {
 static void package_status(HWND dlg) {
     const LocalModel *m=selected_model(dlg);
     if (!m || !services || !choosing_local(dlg)) return;
-    BOOL installed=local_installed(m), busy=managing>=0;
+    const WCHAR *lang=selected_language(dlg);
+    int index=local_language(m,lang);
+    BOOL detect=index>=0 && m->languages[index].detect;
+    BOOL installed=local_ready(m,lang), busy=managing>=0;
+    BOOL supplement=detect && local_installed(m);
     BOOL with_llm=IsDlgButtonChecked(dlg,306);
-    ULONGLONG bytes=0;
-    for (size_t i=0;i<m->file_count;i++) bytes+=m->files[i].size;
+    ULONGLONG bytes=local_download_size(m,lang);
     WCHAR caption[120];
     ULONGLONG tenths=(bytes+50000)/100000;
-    swprintf(caption,COUNT(caption),L"Скачать модель · %llu,%llu МБ",tenths/10,tenths%10);
+    swprintf(caption,COUNT(caption),L"Скачать %ls · %llu,%llu МБ",
+        supplement?L"TinyLID":detect?L"пакет":L"модель",tenths/10,tenths%10);
     SetDlgItemText(dlg,656,busy?L"Отменить загрузку":installed?L"Удалить с устройства":caption);
-    if (!busy) SetDlgItemText(dlg,655,installed?L"Установлена · обработка на CPU":L"Модель ещё не установлена");
+    if (!busy) SetDlgItemText(dlg,655,installed?(detect?L"Модель и TinyLID установлены":L"Установлена · обработка на CPU"):
+        supplement?L"Для этого режима нужен TinyLID":detect?L"Модель + определение языка":L"Модель ещё не установлена");
     SetDlgItemText(dlg,657,with_llm?L"Звук остаётся на устройстве. Текст будет отправлен на сервер LLM.":
+        !wcscmp(lang,L"ru-en")?L"Русская речь с английскими вставками. Короткие названия лучше добавить в словарь.":
+        !wcscmp(lang,L"auto")?L"После пауз язык определяется заново. Для слов на английском внутри фразы выберите смешанный режим.":
         L"Звук и текст обрабатываются здесь. Для ASR не нужны ключ и сервер.");
     EnableWindow(GetDlgItem(dlg,210),installed && !busy);
     EnableWindow(GetDlgItem(dlg,656),!busy || managing==PACKAGE_INSTALL);
@@ -460,11 +472,12 @@ static void package_lock(HWND dlg,BOOL busy) {
 static void manage_package(HWND dlg,BOOL check) {
     if (managing>=0) { package_cancel(); return; }
     const LocalModel *m=selected_model(dlg);
-    int action=check?PACKAGE_CHECK:local_installed(m)?PACKAGE_REMOVE:PACKAGE_INSTALL;
+    const WCHAR *lang=selected_language(dlg);
+    int action=check?PACKAGE_CHECK:local_ready(m,lang)?PACKAGE_REMOVE:PACKAGE_INSTALL;
     if (action==PACKAGE_REMOVE &&
         MessageBox(dlg,L"Удалить пакет для всех профилей на этом компьютере? Для работы локально его понадобится скачать заново.",
                    TITLE,MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
-    if (!package_start(m,action)) {
+    if (!package_start(m,lang,action)) {
         SetDlgItemText(dlg,410,L"Дождитесь завершения предыдущей операции и повторите.");
         return;
     }
@@ -562,6 +575,11 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         }
         if (id==652 && HIWORD(w)==CBN_SELCHANGE) {
             languages(dlg,local.lang);
+            package_status(dlg);
+            SetDlgItemText(dlg,410,L"");
+            return TRUE;
+        }
+        if (id==654 && HIWORD(w)==CBN_SELCHANGE) {
             package_status(dlg);
             SetDlgItemText(dlg,410,L"");
             return TRUE;

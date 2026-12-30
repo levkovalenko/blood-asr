@@ -5,7 +5,13 @@ use std::{
     io::Read,
     ptr, slice,
 };
-use tinyasr::{Files, Models, Transcription, Word};
+use tinyasr::{Files, Models, Transcription, Word, lid};
+mod languages;
+
+struct Engine {
+    asr: Models,
+    detector: Option<lid::Model>,
+}
 
 #[repr(C)]
 pub struct Asset {
@@ -22,7 +28,7 @@ fn unpack(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     (!out.is_empty() && out.len() <= limit).then_some(out)
 }
 
-fn load(asr: &[u8], vad: &[u8]) -> Option<Models> {
+fn load(asr: &[u8], vad: &[u8], lid_data: Option<&[u8]>) -> Option<Engine> {
     let weights = unpack(asr, 128 << 20)?;
     let speech = unpack(vad, 16 << 20)?;
     let mut model = Models::load(Files {
@@ -31,25 +37,39 @@ fn load(asr: &[u8], vad: &[u8]) -> Option<Models> {
     })
     .ok()?;
     model.set_threads(4);
-    Some(model)
+    let detector = if let Some(data) = lid_data {
+        let mut d = lid::Model::from_bytes(&unpack(data, 32 << 20)?).ok()?;
+        d.set_vad(&speech).ok()?;
+        d.set_threads(2);
+        Some(d)
+    } else {
+        None
+    };
+    Some(Engine {
+        asr: model,
+        detector,
+    })
 }
 
-// SAFETY: the C caller pins two verified buffers for this call and serializes
+// SAFETY: the C caller pins the verified buffers for this call and serializes
 // all access to the returned opaque handle, including destruction.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn blood_tiny_open(assets: *const Asset, count: usize) -> *mut Models {
-    if count != 2 || assets.is_null() {
+unsafe extern "C" fn blood_tiny_open(assets: *const Asset, count: usize) -> *mut Engine {
+    if !(2..=3).contains(&count) || assets.is_null() {
         return ptr::null_mut();
     }
-    let [model, vad] = (unsafe { slice::from_raw_parts(assets, count) }) else {
-        return ptr::null_mut();
-    };
+    let inputs = unsafe { slice::from_raw_parts(assets, count) };
     let bytes = |a: &Asset| unsafe { slice::from_raw_parts(a.bytes, a.size) };
-    load(bytes(model), bytes(vad)).map_or(ptr::null_mut(), |m| Box::into_raw(Box::new(m)))
+    load(
+        bytes(&inputs[0]),
+        bytes(&inputs[1]),
+        inputs.get(2).map(bytes),
+    )
+    .map_or(ptr::null_mut(), |m| Box::into_raw(Box::new(m)))
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn blood_tiny_close(model: *mut Models) {
+unsafe extern "C" fn blood_tiny_close(model: *mut Engine) {
     if !model.is_null() {
         drop(unsafe { Box::from_raw(model) });
     }
@@ -113,7 +133,7 @@ fn glossary(rules: &str) -> Vec<&str> {
 // job's atomic cancellation flag. A preview never commits to another session.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn blood_tiny_run(
-    model: *const Models,
+    model: *const Engine,
     lang: *const c_char,
     rules: *const c_char,
     audio: *const u8,
@@ -138,31 +158,90 @@ unsafe extern "C" fn blood_tiny_run(
     } else {
         tinyasr::DEFAULT_BEAM
     };
-    let Ok(mut task) = Transcription::new(unsafe { &*model }, language, beam) else {
-        return 0;
-    };
-    if preview == 0 {
-        task.set_context_phrases(&glossary(rules), tinyasr::DEFAULT_CONTEXT_SCORE);
-    }
+    let engine = unsafe { &*model };
     let pcm = unsafe { slice::from_raw_parts(audio, size) };
-    let mut block = [0.0; 3200];
-    let mut text = String::new();
-    for bytes in pcm.chunks(block.len() * 2) {
+    let mut samples = vec![0.; size / 2];
+    pcm16(pcm, &mut samples);
+    let hints = glossary(rules);
+    let decode = |slice: &[f32], lang: &str| {
         if cancel(context) != 0 {
-            return 0;
+            return None;
         }
-        let samples = &mut block[..bytes.len() / 2];
-        pcm16(bytes, samples);
-        task.push(samples);
-        for words in task.by_ref() {
+        let mut task = Transcription::new(&engine.asr, lang, beam).ok()?;
+        if preview == 0 {
+            task.set_context_phrases(&hints, tinyasr::DEFAULT_CONTEXT_SCORE);
+        }
+        let mut words = Vec::new();
+        for block in slice.chunks(3200) {
+            if cancel(context) != 0 {
+                return None;
+            }
+            task.push(block);
+            for part in task.by_ref() {
+                words.extend(part);
+            }
+        }
+        task.finish();
+        for part in task {
+            if cancel(context) != 0 {
+                return None;
+            }
+            words.extend(part);
+        }
+        Some(words)
+    };
+    let mut text = String::new();
+    if matches!(language, languages::AUTO | languages::MIXED) {
+        let Some(detector) = &engine.detector else {
+            return 0;
+        };
+        let Some(ranges) = detector.speech_ranges(&samples) else {
+            return 0;
+        };
+        let detect = |slice: &[f32], allowed: &'static [&'static str]| {
+            if cancel(context) != 0 {
+                return None;
+            }
+            // The VAD pass has already located speech. Avoid applying the
+            // minimum speech length again to short word-aligned windows.
+            let probs = detector.predict_parallel(slice, lid::Mode::Fast);
+            let probs = detector.restrict(&probs, allowed);
+            allowed
+                .iter()
+                .filter_map(|&candidate| {
+                    let idx = detector
+                        .languages()
+                        .iter()
+                        .position(|code| code == candidate)?;
+                    Some((candidate, *probs.get(idx)?))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        for (i, turn) in languages::turns(samples.len(), &ranges)
+            .into_iter()
+            .enumerate()
+        {
+            let audio = &samples[turn];
+            let classify = |part: &[f32], allowed: &'static [&'static str]| {
+                // Classify the voiced part of a complete turn, especially after
+                // long leading silence. Short windows already use word times.
+                let clip = if part.len() == audio.len() {
+                    ranges.get(i).map_or(part, |&(a, b)| &samples[a..b])
+                } else {
+                    part
+                };
+                detect(clip, allowed)
+            };
+            let Some(words) = languages::recognize(audio, language, preview != 0, classify, decode)
+            else {
+                return 0;
+            };
             append(&mut text, words);
         }
-    }
-    task.finish();
-    for words in task {
-        if cancel(context) != 0 {
+    } else {
+        let Some(words) = decode(&samples, language) else {
             return 0;
-        }
+        };
         append(&mut text, words);
     }
     reply(&text, unsafe {
@@ -219,7 +298,7 @@ mod tests {
         let data = gzip.finish().unwrap();
         assert!(unpack(&data, 1024).is_some());
         assert!(unpack(&data, 1023).is_none());
-        assert!(load(&data, &data).is_none());
-        assert!(load(b"broken", &data).is_none());
+        assert!(load(&data, &data, None).is_none());
+        assert!(load(b"broken", &data, None).is_none());
     }
 }

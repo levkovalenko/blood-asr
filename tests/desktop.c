@@ -143,18 +143,29 @@ int main(int argc, char **argv) {
     snapshot(settings_dialog,"servers.bmp");
     HWND settings=settings_dialog;
     CHECK(local_count==1 && find_local(L"tinyasr-en-ru-uk")==local_models && !find_local(L"unknown"));
-    CHECK(local_language(local_models,L"ru")==0 && local_language(local_models,L"auto")<0);
+    CHECK(local_language(local_models,L"ru")==0 && local_language(local_models,L"auto")==4 && local_language(local_models,L"bogus")<0);
     CHECK(!local_installed(local_models));
     SendDlgItemMessage(settings,641,CB_SETCURSEL,1,0);
     SendMessage(settings,WM_COMMAND,MAKEWPARAM(641,CBN_SELCHANGE),0);
     CHECK(IsWindowVisible(GetDlgItem(settings,652)) && !IsWindowVisible(GetDlgItem(settings,201)));
     CHECK(!IsWindowVisible(GetDlgItem(settings,204)) && !IsDlgButtonChecked(settings,306));
     CHECK(SendDlgItemMessage(settings,652,CB_GETCOUNT,0,0)==1);
-    CHECK(SendDlgItemMessage(settings,654,CB_GETCOUNT,0,0)==3);
+    CHECK(SendDlgItemMessage(settings,654,CB_GETCOUNT,0,0)==5);
     CHECK(!IsWindowEnabled(GetDlgItem(settings,210)) && IsWindowEnabled(GetDlgItem(settings,656)));
     SendDlgItemMessage(settings,IDOK,BM_CLICK,0,0);
     CHECK(IsWindow(settings) && !local_installed(local_models));
     snapshot(settings,"local.bmp");
+    CHECK(local_download_size(local_models,L"ru")==35337796);
+    CHECK(local_download_size(local_models,L"ru-en")==39215792);
+    CHECK(local_download_size(local_models,L"auto")==39215792);
+    for (int i=3;i<=4;i++) {
+        SendDlgItemMessage(settings,654,CB_SETCURSEL,i,0);
+        SendMessage(settings,WM_COMMAND,MAKEWPARAM(654,CBN_SELCHANGE),0);
+        WCHAR title[96]; GetDlgItemText(settings,656,title,COUNT(title));
+        CHECK(wcsstr(title,L"39,2") && !local_installed(local_models));
+        snapshot(settings,i==3?"mixed.bmp":"detect.bmp");
+    }
+    puts("PASS: fixed, bilingual and auto catalog sizes, selection does not fetch files");
     SendDlgItemMessage(settings,641,CB_SETCURSEL,0,0);
     SendMessage(settings,WM_COMMAND,MAKEWPARAM(641,CBN_SELCHANGE),0);
     CHECK(IsWindowVisible(GetDlgItem(settings,201)) && !IsWindowVisible(GetDlgItem(settings,652)));
