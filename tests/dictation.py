@@ -9,11 +9,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 import wave
 
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+# Hosted Windows pipes default to cp1252, including with python -u.
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 u=c.WinDLL("user32", use_last_error=True)
 def api(name, result, *args):
     f=getattr(u,name)
