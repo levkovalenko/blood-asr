@@ -122,6 +122,7 @@ BOOL shortcuts_ready(void);
 void release_shortcut(void);
 void load_microphone(void);
 void list_microphones(HWND dlg);
+void open_mic_settings(HWND owner,BOOL privacy);
 BOOL save_microphone(HWND dlg);
 int test_microphone(HWND dlg);
 void microphone_failure(WCHAR *out,size_t cap);

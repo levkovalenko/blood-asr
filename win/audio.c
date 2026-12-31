@@ -80,24 +80,44 @@ void load_microphone(void) {
     find_microphone();
 }
 
+// The device selector can be refreshed while there are unsaved changes.
+// Keep a disconnected explicit choice distinct from the Windows default.
+static WCHAR missing_device[MAXPNAMELEN];
+static void choice(HWND dlg,WCHAR *name) {
+    name[0]=0;
+    LRESULT pos=SendDlgItemMessage(dlg,420,CB_GETCURSEL,0,0);
+    if (pos<=0) return;
+    if (SendDlgItemMessage(dlg,420,CB_GETITEMDATA,pos,0)==1) wcscpy(name,missing_device);
+    else GetDlgItemText(dlg,420,name,MAXPNAMELEN);
+}
+
 void list_microphones(HWND dlg) {
     HWND choices=GetDlgItem(dlg,420);
+    WCHAR prefer[MAXPNAMELEN];
+    if (SendMessage(choices,CB_GETCURSEL,0,0)==CB_ERR) wcscpy(prefer,selected_device);
+    else choice(dlg,prefer);
+    BOOL redraw=IsWindowVisible(choices);
+    if (redraw) SendMessage(choices,WM_SETREDRAW,FALSE,0);
     SendMessage(choices,CB_RESETCONTENT,0,0);
     SendMessage(choices,CB_ADDSTRING,0,(LPARAM)L"Микрофон Windows по умолчанию");
     int selected=0;
-    for (UINT i=0;i<waveInGetNumDevs();i++) {
+    UINT count=waveInGetNumDevs();
+    for (UINT i=0;i<count;i++) {
         WAVEINCAPSW caps={0};
         if (waveInGetDevCapsW(i,&caps,sizeof caps)) continue;
         int pos=(int)SendMessage(choices,CB_ADDSTRING,0,(LPARAM)caps.szPname);
-        if (!wcscmp(selected_device,caps.szPname)) selected=pos;
+        if (!wcscmp(prefer,caps.szPname)) selected=pos;
+    }
+    if (*prefer && !selected) {
+        WCHAR label[MAXPNAMELEN+32];
+        wcscpy(missing_device,prefer);
+        swprintf(label,COUNT(label),L"Отключён · %ls",prefer);
+        selected=(int)SendMessage(choices,CB_ADDSTRING,0,(LPARAM)label);
+        if (selected>0) SendMessage(choices,CB_SETITEMDATA,selected,1);
     }
     SendMessage(choices,CB_SETCURSEL,selected,0);
-}
-
-static void choice(HWND dlg,WCHAR *name) {
-    name[0]=0;
-    if (SendDlgItemMessage(dlg,420,CB_GETCURSEL,0,0)>0)
-        GetDlgItemText(dlg,420,name,MAXPNAMELEN);
+    if (redraw) SendMessage(choices,WM_SETREDRAW,TRUE,0);
+    InvalidateRect(choices,NULL,TRUE);
 }
 
 BOOL save_microphone(HWND dlg) {
@@ -112,10 +132,28 @@ BOOL save_microphone(HWND dlg) {
 }
 
 void microphone_failure(WCHAR *out,size_t cap) {
-    const WCHAR *note=capture_error==MMSYSERR_BADDEVICEID?L"Микрофон отключён. Выберите другой в настройках.":
-        capture_error==MMSYSERR_ALLOCATED?L"Микрофон занят другим приложением.":
-        capture_error==WAVERR_BADFORMAT?L"Микрофон не поддерживает формат записи 16 кГц. Выберите другой вход.":
-        L"Нет доступа к микрофону. Проверьте устройство и разрешения Windows.";
+    const WCHAR *note;
+    switch (capture_error) {
+    case MMSYSERR_BADDEVICEID:
+        note=L"Микрофон недоступен. Подключите его снова или выберите другой вход.";
+        break;
+    case MMSYSERR_ALLOCATED:
+        note=L"Микрофон занят. Закройте другие программы записи и повторите попытку.";
+        break;
+    case MMSYSERR_NODRIVER:
+    case MMSYSERR_NOTENABLED:
+        note=L"Нет доступного входа. Проверьте устройство в разделе «Звук Windows».";
+        break;
+    case WAVERR_BADFORMAT:
+        note=L"Микрофон не поддерживает запись 16 кГц. Выберите другой вход.";
+        break;
+    case MMSYSERR_NOMEM:
+        note=L"Недостаточно памяти для записи. Закройте лишние приложения.";
+        break;
+    default:
+        // WinMM can return an unspecified error even for a privacy denial.
+        note=L"Не удалось открыть микрофон. Проверьте доступ для классических приложений.";
+    }
     swprintf(out,cap,L"%ls  (WinMM %u)",note,capture_error);
 }
 

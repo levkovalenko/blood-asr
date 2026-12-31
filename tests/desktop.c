@@ -8,6 +8,15 @@ extern BOOL test_primary(WORD key,BOOL persist);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL line %d: %s (%lu)\n",__LINE__,#x,GetLastError()); exit(1); } } while(0)
 
 UINT fixture_dpi;
+// Intercept the final OS launch, never open Settings or change device policy on CI.
+static int privacy_opens,sound_opens;
+BOOL test_open_settings(HWND owner,const WCHAR *uri) {
+    CHECK(!owner || owner==settings_dialog);
+    if (!wcscmp(uri,L"ms-settings:privacy-microphone")) ++privacy_opens;
+    else if (!wcscmp(uri,L"ms-settings:sound")) ++sound_opens;
+    else CHECK(0);
+    return TRUE;
+}
 static void pump(void) {
     for (int i=0;i<20;i++) {
         MSG m;
@@ -153,8 +162,32 @@ int main(int argc, char **argv) {
     CHECK(IsWindowVisible(GetDlgItem(settings_dialog,425)));
     CHECK(IsDlgButtonChecked(settings_dialog,426) && IsDlgButtonChecked(settings_dialog,402));
     snapshot(settings_dialog,"settings.bmp");
+    CHECK(IsWindowVisible(GetDlgItem(settings_dialog,428)) && IsWindowVisible(GetDlgItem(settings_dialog,429)));
+    CHECK(!privacy_opens && !sound_opens);
+    SendDlgItemMessage(settings_dialog,428,BM_CLICK,0,0);
+    WCHAR info[256];
+    GetDlgItemText(settings_dialog,410,info,COUNT(info));
+    CHECK(wcsstr(info,L"классических") && privacy_opens==1 && !sound_opens);
+    SendDlgItemMessage(settings_dialog,429,BM_CLICK,0,0);
+    CHECK(privacy_opens==1 && sound_opens==1);
+    // Keep an unsaved device selection through a round trip to Windows.
+    HWND inputs=GetDlgItem(settings_dialog,420);
+    int missing=SendMessage(inputs,CB_ADDSTRING,0,(LPARAM)L"BloodASR-missing-mic");
+    CHECK(missing>0 && SendMessage(inputs,CB_SETCURSEL,missing,0)==missing);
+    SendMessage(settings_dialog,WM_ACTIVATE,WA_ACTIVE,0);
+    GetDlgItemText(settings_dialog,420,info,COUNT(info));
+    CHECK(wcsstr(info,L"Отключён") && wcsstr(info,L"BloodASR-missing-mic"));
+    SendDlgItemMessage(settings_dialog,421,BM_CLICK,0,0);
+    GetDlgItemText(settings_dialog,410,info,COUNT(info));
+    CHECK(wcsstr(info,L"WinMM 2") && wcsstr(info,L"вход"));
+    snapshot(settings_dialog,"mic-missing.bmp");
+    SendMessage(inputs,CB_SETCURSEL,0,0);
+    SetDlgItemText(settings_dialog,410,L"");
+    puts("PASS: explicit microphone privacy and sound links, refresh preserves missing input");
     SendDlgItemMessage(settings_dialog,431,BM_CLICK,0,0);
     CHECK(IsWindowVisible(GetDlgItem(settings_dialog,201)) && !IsWindowVisible(GetDlgItem(settings_dialog,425)));
+    SendMessage(settings_dialog,WM_ACTIVATE,WA_ACTIVE,0);
+    CHECK(!IsWindowVisible(inputs) && !IsWindowVisible(GetDlgItem(settings_dialog,428)));
     snapshot(settings_dialog,"servers.bmp");
     HWND settings=settings_dialog;
     CHECK(local_count==1 && find_local(L"tinyasr-en-ru-uk")==local_models && !find_local(L"unknown"));
@@ -229,6 +262,16 @@ int main(int argc, char **argv) {
     CHECK(SendDlgItemMessage(app,614,LB_GETCOUNT,0,0)==1);
     SetDlgItemText(app,613,L""); pump();
     puts("PASS: encrypted history reloaded, metadata and Cyrillic search");
+    status(8,"Открываю микрофон");
+    status(3,"Сбой записи");
+    snapshot(overlay,"mic-error.bmp");
+    RECT mic_bounds; GetClientRect(overlay,&mic_bounds);
+    LPARAM access=MAKELPARAM(mic_bounds.right*3/4,mic_bounds.bottom/6);
+    CHECK(privacy_opens==1);
+    SendMessage(overlay,WM_LBUTTONDOWN,MK_LBUTTON,access);
+    SendMessage(overlay,WM_LBUTTONUP,0,access);
+    CHECK(!IsWindowVisible(overlay) && privacy_opens==2 && sound_opens==1);
+    puts("PASS: microphone failure panel opens privacy settings only on click");
     status(1,"Говорите");
     status(5,"Договорились, что завтра проверим обновлённую версию распознавания речи и сравним результаты.");
     snapshot(overlay,"recording.bmp");

@@ -193,6 +193,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Server) as http:
         panel=find("OWLiteWindow","BloodASR")
         post(ctrl(home,612),245,0,0)
         dlg=wait("Settings button",lambda:dialog("BloodASR    /    Настройки"))
+        assert visible(ctrl(dlg,428)) and visible(ctrl(dlg,429))
+        fault=Path("winmm-error.test")
+        try:
+            for code,detail in [(1,"классических"),(4,"занят"),(6,"Звук Windows"),(32,"16 кГц")]:
+                fault.write_bytes(bytes([code]))
+                send(ctrl(dlg,421),245,0,0)
+                notice=txt(ctrl(dlg,410))
+                assert detail in notice and f"WinMM {code})" in notice,notice
+                assert not calls and txt(ctrl(dlg,421))=="Проверить микрофон"
+            print("PASS: unknown WinMM, busy device, driver and unsupported format stay distinct")
+        finally:
+            fault.unlink(missing_ok=True)
         assert post(ctrl(dlg,421),245,0,0)
         wait("microphone capture started",lambda:txt(ctrl(dlg,421))=="Остановить")
         wait("microphone level",lambda:send(ctrl(dlg,422),0x408,0,0)>0)
@@ -828,7 +840,19 @@ if not whisper:
                      lambda:visible(panel) and "mic.winmm=2" in (profile/"dictation.log").read_text())
                 time.sleep(.5)
                 assert visible(panel)
-                print("PASS: packaged EXE, background hotkey, disconnected microphone",flush=True)
+                area=w.RECT()
+                client_bounds=api("GetClientRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
+                assert client_bounds(panel,c.byref(area))
+                point=(area.bottom//6)<<16 | (area.right*44//100)
+                send(panel,0x201,1,point)
+                send(panel,0x202,0,point)
+                prefs=wait("panel opens microphone chooser",lambda:dialog("BloodASR    /    Настройки"))
+                assert visible(ctrl(prefs,420)) and visible(ctrl(prefs,428)) and not visible(panel)
+                assert "Отключён" in txt(ctrl(prefs,420)),txt(ctrl(prefs,420))
+                assert send(ctrl(prefs,420),0x14e,0,0)==0
+                send(prefs,6,1,0)  # Return to the app from Windows settings.
+                assert send(ctrl(prefs,420),0x147,0,0)==0
+                print("PASS: packaged EXE, background hotkey, disconnected microphone and input selection",flush=True)
             finally:
                 client.terminate()
                 client.wait()

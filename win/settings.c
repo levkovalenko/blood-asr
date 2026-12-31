@@ -3,6 +3,8 @@
 #include "local.h"
 #include <wincred.h>
 #include <commctrl.h>
+#include <shellapi.h>
+#include <dbt.h>
 
 Settings config, editor;
 HWND settings_dialog;
@@ -360,6 +362,30 @@ void ow_models(int code, const char *names, size_t len) {
     SendMessage(combo, CB_SHOWDROPDOWN, TRUE, 0);
 }
 
+// Unpackaged desktop apps share a Windows microphone switch. Only navigate
+// on explicit user action. The application never writes to the privacy store.
+void open_mic_settings(HWND owner,BOOL privacy) {
+    const WCHAR *uri=privacy?L"ms-settings:privacy-microphone":L"ms-settings:sound";
+#ifdef BLOOD_NETWORK_FIXTURE
+    extern BOOL test_open_settings(HWND,const WCHAR *);
+    BOOL launched=test_open_settings(owner,uri);
+#else
+    SHELLEXECUTEINFOW info={0};
+    info.cbSize=sizeof info;
+    info.hwnd=owner;
+    info.fMask=SEE_MASK_FLAG_NO_UI|SEE_MASK_NOASYNC;
+    info.lpVerb=L"open";
+    info.lpFile=uri;
+    info.nShow=SW_SHOWNORMAL;
+    BOOL launched=ShellExecuteExW(&info);
+#endif
+    if (!launched) {
+        WCHAR msg[256];
+        swprintf(msg,COUNT(msg),L"Не удалось открыть параметры Windows.\nНажмите Win + R, введите %ls и нажмите Enter.",uri);
+        MessageBox(owner,msg,TITLE,MB_OK|MB_ICONINFORMATION|MB_SETFOREGROUND);
+    }
+}
+
 static BOOL testing;
 static int max_level;
 static DWORD started;
@@ -567,6 +593,14 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     if (msg==WM_DRAWITEM) { style_button((DRAWITEMSTRUCT *)l,w==IDOK || w==(services?431:430)); return TRUE; }
     if (msg==WM_TIMER && w==32 && managing>=0) { package_tick(dlg); return TRUE; }
     if (msg==WM_TIMER && w==26) { check_level(dlg); return TRUE; }
+    if (msg==WM_DEVICECHANGE && w==DBT_DEVNODES_CHANGED) {
+        SetTimer(dlg,47,400,NULL);
+    }
+    if ((msg==WM_ACTIVATE && LOWORD(w)!=WA_INACTIVE) || (msg==WM_TIMER && w==47)) {
+        KillTimer(dlg,47);
+        if (!testing && !SendDlgItemMessage(dlg,420,CB_GETDROPPEDSTATE,0,0))
+            list_microphones(dlg);
+    }
     if (msg == WM_COMMAND) {
         int id = LOWORD(w);
         if (id==641 && HIWORD(w)==CBN_SELCHANGE) {
@@ -610,6 +644,14 @@ static INT_PTR CALLBACK procedure(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
             return TRUE;
         }
         if ((id==210 || id==310) && HIWORD(w)==BN_CLICKED) { check_server(dlg,id-10); return TRUE; }
+        if ((id==428 || id==429) && HIWORD(w)==BN_CLICKED && !services) {
+            end_test(dlg);
+            SetDlgItemText(dlg,410,id==428?
+                L"Включите доступ для классических приложений. Вернитесь и нажмите «Проверить микрофон».":
+                L"Проверьте устройство и громкость в разделе «Ввод». Вернитесь и нажмите «Проверить микрофон».");
+            open_mic_settings(dlg,id==428);
+            return TRUE;
+        }
         if (id==421 && HIWORD(w)==BN_CLICKED) { test_level(dlg); return TRUE; }
         if (id==405 && HIWORD(w)==BN_CLICKED) choose_key(dlg);
         if (id==425 && HIWORD(w)==BN_CLICKED) choose_hold(dlg);

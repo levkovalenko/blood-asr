@@ -7,6 +7,12 @@ static ULONGLONG began;
 static FILE *recording;
 static DWORD emitted;
 static int open_device(HWAVEIN *h) {
+    FILE *fault=fopen("winmm-error.test","rb");
+    if (fault) {
+        int result=fgetc(fault);
+        fclose(fault);
+        return result;
+    }
     recording=fopen("speech.pcm","rb");
     if (!recording) return MMSYSERR_NODRIVER;
     *h=(HWAVEIN)(UINT_PTR)1;

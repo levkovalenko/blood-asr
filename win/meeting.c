@@ -127,7 +127,9 @@ BOOL meeting_record(HWND owner) {
     }
     HRESULT com=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
     BOOL ok=FALSE;
-    if ((SUCCEEDED(com) || com==RPC_E_CHANGED_MODE) && open_output(&m) && header(&m) && ow_start()) {
+    BOOL output_ready=(SUCCEEDED(com) || com==RPC_E_CHANGED_MODE) && open_output(&m) && header(&m);
+    BOOL mic_failed=output_ready && !ow_start();
+    if (output_ready && !mic_failed) {
         ok=DialogBoxParam(GetModuleHandle(NULL),MAKEINTRESOURCE(108),owner,procedure,(LPARAM)&m)==IDOK;
         stop_capture();
     }
@@ -140,7 +142,13 @@ BOOL meeting_record(HWND owner) {
     CloseHandle(m.output);
     if (!m.size) {
         DeleteFile(path);
-        MessageBox(owner,L"Не удалось записать звук. Проверьте микрофон и устройство воспроизведения Windows.",TITLE,MB_ICONWARNING);
+        if (mic_failed) {
+            WCHAR reason[256],msg[384];
+            microphone_failure(reason,COUNT(reason));
+            swprintf(msg,COUNT(msg),L"%ls\n\nОткрыть разрешения микрофона в Windows?",reason);
+            if (MessageBox(owner,msg,TITLE,MB_YESNO|MB_ICONWARNING)==IDYES)
+                open_mic_settings(owner,TRUE);
+        } else MessageBox(owner,L"Не удалось записать звук. Проверьте устройство воспроизведения Windows.",TITLE,MB_ICONWARNING);
         return FALSE;
     }
     if (!ok) MessageBox(owner,L"Запись прервалась. Проверьте сохранённую часть WAV.",TITLE,MB_ICONWARNING);

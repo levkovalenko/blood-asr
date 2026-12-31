@@ -2,7 +2,7 @@ name: Windows x64
 
 on:
   push:
-    branches: [master]
+    branches: [master, fix/microphone-access]
     tags: ['v*']
   pull_request:
   workflow_dispatch:

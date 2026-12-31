@@ -14,19 +14,21 @@ BEGIN
     LTEXT "Удерживать для записи",602,234,45,200,14
     CONTROL "Клавиши",405,"Button",BS_OWNERDRAW | WS_TABSTOP,15,62,203,25
     CONTROL "Push-to-Talk",425,"Button",BS_OWNERDRAW | WS_TABSTOP,233,62,204,25
-    LTEXT "Первое нажатие начинает запись, второе завершает.",630,16,91,201,26
-    LTEXT "Говорите, пока держите клавишу. Отпустите для расшифровки.",631,234,91,202,26
-    LTEXT "Микрофон",632,16,120,125,14
-    COMBOBOX 420,15,137,205,92,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL "Проверить микрофон",421,"Button",BS_OWNERDRAW | WS_TABSTOP,232,133,132,22
-    CONTROL "",422,"msctls_progress32", WS_CHILD | WS_VISIBLE,372,141,64,7
-    CONTROL "Показывать панель справа",402,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,165,200,15
-    CONTROL "Текст во время записи",206,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,184,205,15
-    CONTROL "Звуки начала и конца записи",426,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,203,210,15
-    CONTROL "Копировать и вставлять в поле ввода",207,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,165,208,15
-    CONTROL "Запускать при входе в Windows",401,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,184,206,15
-    CONTROL "Сохранять историю на компьютере",403,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,203,208,15
-    CONTROL "Вернуть панель вправо",427,"Button",BS_OWNERDRAW | WS_TABSTOP,15,224,151,20
+    LTEXT "Первое нажатие начинает запись, второе завершает.",630,16,89,201,22
+    LTEXT "Говорите, пока держите клавишу. Отпустите для расшифровки.",631,234,89,202,22
+    LTEXT "Микрофон",632,16,112,125,13
+    COMBOBOX 420,15,126,272,92,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL "",422,"msctls_progress32", WS_CHILD | WS_VISIBLE,298,129,138,7
+    CONTROL "Проверить микрофон",421,"Button",BS_OWNERDRAW | WS_TABSTOP,15,145,135,21
+    CONTROL "Доступ в Windows",428,"Button",BS_OWNERDRAW | WS_TABSTOP,158,145,130,21
+    CONTROL "Звук Windows",429,"Button",BS_OWNERDRAW | WS_TABSTOP,296,145,141,21
+    CONTROL "Показывать панель справа",402,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,173,200,15
+    CONTROL "Текст во время записи",206,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,191,205,15
+    CONTROL "Звуки начала и конца записи",426,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,209,210,15
+    CONTROL "Копировать и вставлять в поле ввода",207,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,173,208,15
+    CONTROL "Запускать при входе в Windows",401,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,191,206,15
+    CONTROL "Сохранять историю на компьютере",403,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,209,208,15
+    CONTROL "Вернуть панель вправо",427,"Button",BS_OWNERDRAW | WS_TABSTOP,15,228,151,20
 
     COMBOBOX 641,16,46,129,70,CBS_DROPDOWNLIST | WS_TABSTOP
     LTEXT "Модель на устройстве",651,16,76,200,12

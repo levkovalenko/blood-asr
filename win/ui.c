@@ -177,7 +177,7 @@ static int hover_action;
 static BOOL overlay_dirty=TRUE;
 static BOOL no_signal;
 static ULONGLONG audio_seen;
-static BOOL opening_mic;
+static BOOL opening_mic,mic_problem;
 
 static void discard_surface(void) {
     if (!overlay_dc) return;
@@ -238,6 +238,11 @@ static int panel_hit(HWND h,LPARAM lp) {
     int x=dip((short)LOWORD(lp),panel_dpi),y=dip((short)HIWORD(lp),panel_dpi);
     if (y<8 || y>45) return 0;
     if (x>=r.right-49 && x<=r.right-8) return 2;
+    if (mic_problem) {
+        if (x>=r.right-218 && x<r.right-52) return 6;
+        if (x>=r.right-352 && x<r.right-222) return 7;
+        return 0;
+    }
     if (tone<=2 && x>=r.right-228 && x<r.right-187) return 4;
     if (tone==1 && x>=r.right-187 && x<r.right-142) return 3;
     if (tone==3 && failed_count() && x>=r.right-172 && x<r.right-52) return 5;
@@ -276,7 +281,8 @@ static void paint_overlay(HWND h) {
         DWORD t=audio_ms()/1000;
         swprintf(top,COUNT(top),L"%ls   %02lu:%02lu",paused?L"Пауза":no_signal?L"Нет сигнала":L"Запись",t/60,t%60);
     } else swprintf(top,COUNT(top),L"%.230ls",tone==2?opening_mic?L"Микрофон…":llm?L"Корректирую · LLM":L"Распознаю · ASR":caption);
-    int pad=tone<=2?230:tone==3 && failed_count()?175:50;
+    if (mic_problem) wcscpy(top,L"Микрофон");
+    int pad=mic_problem?356:tone<=2?230:tone==3 && failed_count()?175:50;
     draw_label(mem,subfont,top,(RECT){58,5,r.right-pad,47},accent,line);
     if (((tone==1 && !no_signal) || tone==2) && !compact && r.right>=504) {
         int start=tone==1?180:r.right-173;
@@ -291,7 +297,14 @@ static void paint_overlay(HWND h) {
         if (hover_action==4) draw_box(mem,fold,RGB(81,63,79),9);
         draw_label(mem,symbolfont,compact?L"\uE70D":L"\uE70E",fold,white,line|DT_CENTER);
     }
-    if (tone==3 && failed_count()) {
+    if (mic_problem) {
+        RECT device={r.right-350,9,r.right-224,43};
+        RECT privacy={r.right-216,9,r.right-56,43};
+        draw_box(mem,device,hover_action==7?RGB(104,82,99):RGB(66,51,65),10);
+        draw_label(mem,subfont,L"Выбрать вход",device,white,line|DT_CENTER);
+        draw_box(mem,privacy,hover_action==6?RGB(236,57,90):RGB(191,31,66),10);
+        draw_label(mem,subfont,L"Доступ в Windows",privacy,white,line|DT_CENTER);
+    } else if (tone==3 && failed_count()) {
         RECT retry={r.right-168,9,r.right-56,43};
         draw_box(mem,retry,hover_action==5?RGB(236,57,90):RGB(191,31,66),10);
         draw_label(mem,subfont,L"Повторить",retry,white,line|DT_CENTER);
@@ -313,7 +326,7 @@ static void paint_overlay(HWND h) {
         const WCHAR *hint=tone==1?(paused?L"Звук на паузе":no_signal?L"Проверьте микрофон":
             voice_command()?L"Голосовая правка":shortcut_action(recording_id)==HOLD_START?L"Отпустите клавишу для отправки":
             has_preview?L"Черновик":!config.enabled?L"Превью выключено":L"Слушаю"):tone==2?(opening_mic?L"Подключение":llm?L"Проверяю текст":local_selected(&config)?L"Распознаю локально":L"Жду ответ сервера"):
-            tone==3?L"Проверьте запись":L"BloodASR";
+            mic_problem?L"После настройки повторите диктовку":tone==3?L"Проверьте запись":L"BloodASR";
         // Preserve the last successful draft, even if a later preview fails.
         BOOL notice=tone==1 && !paused && live_notice && has_preview;
         if (notice) hint=caption;
@@ -433,6 +446,13 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             remember_panel(); position_panel(h);
             InvalidateRect(h,NULL,FALSE);
         }
+        else if (mic_problem && (panel_hit(h,l)==6 || panel_hit(h,l)==7)) {
+            int hit=panel_hit(h,l);
+            KillTimer(h,HIDE);
+            ShowWindow(h,SW_HIDE);
+            if (hit==6) open_mic_settings(NULL,TRUE);
+            else send_command(5);
+        }
         else if (panel_hit(h,l)==5) send_command(RETRY_AUDIO);
         else if (panel_hit(h,l)==1) send_command(1);
         else if (panel_hit(h,l)==2) {
@@ -469,7 +489,8 @@ void ow_status(int mode,const char *text,size_t len) {
     if (mode==1 && !sounded) { sounded=TRUE; play_cue(CUE_START); }
     else if (mode==3) { sounded=FALSE; play_cue(CUE_ERROR); }
     else if (sounded && (mode==2 || mode==4)) { sounded=FALSE; play_cue(CUE_STOP); }
-    if (mode==3 && opening_mic) {
+    mic_problem=mode==3 && opening_mic;
+    if (mic_problem) {
         WCHAR reason[256];
         microphone_failure(reason,COUNT(reason));
         free(msg);
@@ -540,7 +561,7 @@ void ow_status(int mode,const char *text,size_t len) {
         if (previous_tone!=mode) SetTimer(window,43,90,NULL);
     } else {
         KillTimer(window,43);
-        SetTimer(window,HIDE,error?7000:2300,NULL);
+        SetTimer(window,HIDE,mic_problem?15000:error?7000:2300,NULL);
     }
 }
 
