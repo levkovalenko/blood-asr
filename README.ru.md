@@ -114,6 +114,10 @@
 
 ### Если диктовка не работает
 
+<img src="assets/mic-error.png" width="512" alt="Панель ошибки микрофона с выбором входа и доступом к разрешениям Windows">
+
+**WinMM 1** означает общий сбой. Если доступ уже включён, [запишите пробную фразу в Windows](https://support.microsoft.com/ru-ru/windows/hardware/drivers/how-to-set-up-and-test-microphones-in-windows) и выберите этот же микрофон по имени в BloodASR.
+
 Если микрофон не открылся, на панели доступны **Доступ в Windows** и **Выбрать вход**. Они открывают разрешения Windows и настройки BloodASR соответственно.
 
 1. В **Настройки → Диктовка** откройте **Доступ в Windows**. Включите доступ к микрофону на устройстве, для приложений и для классических приложений. Последний переключатель общий для классических программ. Отдельной строки BloodASR может не быть. Если страница не открылась, нажмите Win + R, введите `ms-settings:privacy-microphone` и нажмите Enter. [Инструкция Microsoft](https://support.microsoft.com/ru-ru/windows/privacy/turn-on-app-permissions-for-your-microphone-in-windows).

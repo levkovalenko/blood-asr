@@ -52,6 +52,10 @@ Local preview, final speech and file batches use a single cached engine. Keep LL
 
 ## Microphone access on Windows
 
+<img src="assets/mic-error.png" width="512" alt="Microphone error panel with actions for input choice and Windows privacy settings">
+
+**WinMM 1** is an unspecified failure. If permissions are already enabled, [test the input in Windows](https://support.microsoft.com/en-us/windows/hardware/drivers/how-to-set-up-and-test-microphones-in-windows) and choose the same microphone by name in BloodASR.
+
 If recording fails, click **Доступ в Windows** (Windows access) on the error panel or under **Настройки → Диктовка**. In [Windows microphone privacy settings](https://support.microsoft.com/en-us/windows/privacy/turn-on-app-permissions-for-your-microphone-in-windows), check device access, app access and the shared desktop app switch. You can also press Win + R and enter `ms-settings:privacy-microphone`. BloodASR cannot grant itself access.
 
 Return to BloodASR, choose the input and click **Проверить микрофон** (Test microphone). The five-second test stays on your PC. **Звук Windows** opens sound settings for input selection and volume. A disconnected device stays marked until you reconnect it or explicitly choose another one. Save your selection and retry dictation.
